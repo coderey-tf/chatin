@@ -68,7 +68,7 @@ export async function GET(
   }
 }
 
-// PATCH /api/customers/[id] - Update customer details (e.g. phone_number)
+// PATCH /api/customers/[id] - Update customer details (e.g. phone_number, name, email)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -76,24 +76,28 @@ export async function PATCH(
   try {
     const { id } = await params
     const body = await request.json()
-    const { name, phone_number, phone_number_id } = body
+    const { name, phone_number, phone_number_id, email } = body
 
     const existing = await getCustomer(id)
     if (!existing) {
       return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
     }
 
-    await upsertCustomer({
+    const updatedData = {
       id,
+      user_id: existing.user_id,
       name: name || existing.name,
-      email: existing.email,
+      email: email !== undefined ? (email ? email.trim().toLowerCase() : null) : existing.email,
       status: existing.status,
       phone_number: phone_number !== undefined ? phone_number : existing.phone_number,
       phone_number_id: phone_number_id !== undefined ? phone_number_id : existing.phone_number_id,
       updated_at: new Date().toISOString(),
-    })
+    }
 
-    return NextResponse.json({ success: true })
+    await upsertCustomer(updatedData)
+
+    const updated = await getCustomer(id)
+    return NextResponse.json({ success: true, data: updated })
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to update customer' },

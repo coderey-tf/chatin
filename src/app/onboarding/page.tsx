@@ -125,7 +125,9 @@ export default function OnboardingPage() {
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Pilih Industri Bisnis *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {Object.entries(INDUSTRY_TEMPLATES).map(([key, item]) => (
+                  {Object.entries(INDUSTRY_TEMPLATES)
+                    .filter(([key]) => key === 'wedding_decor')
+                    .map(([key, item]) => (
                     <button
                       key={key}
                       type="button"

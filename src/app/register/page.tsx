@@ -1,57 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
 export default function RegisterPage() {
-  const router = useRouter()
-  const [fullName, setFullName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
 
   const supabase = createClient()
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setError('')
-    setMessage('')
-
-    try {
-      const { data, error: signUpError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-          },
-        },
-      })
-
-      if (signUpError) {
-        setError(signUpError.message)
-        setLoading(false)
-        return
-      }
-
-      if (data.session) {
-        router.push('/dashboard')
-        router.refresh()
-      } else {
-        setMessage('Registrasi berhasil! Silakan cek email Anda untuk verifikasi akun.')
-        setLoading(false)
-      }
-    } catch {
-      setError('Gagal menghubungi server.')
-      setLoading(false)
-    }
-  }
 
   const handleGoogleRegister = async () => {
     setGoogleLoading(true)
@@ -68,39 +25,48 @@ export default function RegisterPage() {
         setGoogleLoading(false)
       }
     } catch {
-      setError('Gagal memulai registrasi Google.')
+      setError('Gagal memulai registrasi Google. Silakan coba lagi.')
       setGoogleLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-950 text-zinc-100 p-4">
-      <div className="max-w-md w-full bg-zinc-900 rounded-2xl p-8 border border-zinc-800 shadow-2xl">
+    <div className="min-h-screen flex items-center justify-center bg-zinc-950 text-zinc-100 p-4 relative overflow-hidden">
+      {/* Background glow accents */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-1/4 left-1/3 w-80 h-80 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+
+      <div className="max-w-md w-full bg-zinc-900/90 backdrop-blur-xl rounded-3xl p-8 border border-zinc-800 shadow-2xl relative z-10">
         <div className="text-center mb-8">
-          <div className="text-4xl mb-3">📱</div>
-          <h1 className="text-2xl font-bold">Buat Akun Chatin</h1>
-          <p className="text-zinc-400 text-sm mt-1">Kelola WhatsApp Business API Multi-tenant Anda</p>
+          <div className="w-14 h-14 bg-gradient-to-tr from-emerald-600 to-teal-400 rounded-2xl flex items-center justify-center text-2xl shadow-lg shadow-emerald-500/20 mx-auto mb-4 border border-emerald-400/30">
+            ✨
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center justify-center gap-2">
+            Mulai dengan Chatin
+            <span className="text-[10px] uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
+              WABA
+            </span>
+          </h1>
+          <p className="text-zinc-400 text-xs mt-1.5 leading-relaxed">
+            Daftar dan hubungkan akun WhatsApp Business API Anda dalam hitungan menit
+          </p>
         </div>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl p-3.5 text-sm mb-6">
-            {error}
+          <div className="bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl p-3.5 text-xs mb-6 flex items-start gap-2.5">
+            <span className="text-sm">⚠️</span>
+            <span>{error}</span>
           </div>
         )}
 
-        {message && (
-          <div className="bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl p-3.5 text-sm mb-6">
-            {message}
-          </div>
-        )}
 
         {/* Google Register button */}
         <button
           onClick={handleGoogleRegister}
-          disabled={googleLoading || loading}
-          className="w-full bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl py-3 px-4 font-medium transition flex items-center justify-center gap-3 border border-zinc-700 disabled:opacity-50 mb-6"
+          disabled={googleLoading}
+          className="w-full bg-white hover:bg-zinc-100 text-zinc-900 rounded-xl py-3.5 px-4 font-bold transition flex items-center justify-center gap-3 shadow-lg shadow-white/10 disabled:opacity-50 text-sm active:scale-[0.99] cursor-pointer"
         >
-          <svg className="w-5 h-5" viewBox="0 0 24 24">
+          <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
             <path
               fill="#4285F4"
               d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -118,63 +84,15 @@ export default function RegisterPage() {
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
             />
           </svg>
-          {googleLoading ? 'Menghubungkan...' : 'Daftar dengan Google'}
+          {googleLoading ? (
+            <span className="flex items-center gap-2">
+              <span className="w-4 h-4 border-2 border-zinc-900 border-t-transparent rounded-full animate-spin" />
+              Menghubungkan ke Google...
+            </span>
+          ) : (
+            'Daftar dengan Google'
+          )}
         </button>
-
-        <div className="relative flex items-center justify-center mb-6">
-          <div className="border-t border-zinc-800 w-full"></div>
-          <span className="bg-zinc-900 px-3 text-xs text-zinc-500 uppercase font-semibold tracking-wider">
-            atau Form Registrasi
-          </span>
-        </div>
-
-        {/* Email Register Form */}
-        <form onSubmit={handleRegister} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Nama Lengkap</label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Budi Santoso"
-              className="w-full bg-zinc-800/80 rounded-xl px-4 py-3 text-white placeholder-zinc-500 border border-zinc-700/50 focus:outline-none focus:border-white/30 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@perusahaan.com"
-              className="w-full bg-zinc-800/80 rounded-xl px-4 py-3 text-white placeholder-zinc-500 border border-zinc-700/50 focus:outline-none focus:border-white/30 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Password</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimal 6 karakter"
-              className="w-full bg-zinc-800/80 rounded-xl px-4 py-3 text-white placeholder-zinc-500 border border-zinc-700/50 focus:outline-none focus:border-white/30 text-sm"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading || !email.trim() || !password.trim() || !fullName.trim()}
-            className="w-full bg-white text-zinc-900 rounded-xl py-3 font-semibold hover:bg-zinc-100 transition disabled:opacity-50 text-sm mt-2"
-          >
-            {loading ? 'Mendaftarkan...' : 'Daftar Akun'}
-          </button>
-        </form>
 
         <div className="mt-6 text-center text-xs text-zinc-500">
           Sudah punya akun?{' '}

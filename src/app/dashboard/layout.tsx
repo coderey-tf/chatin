@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
+import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
-import { getUserProfile, listCustomers, setOnboardedStatus } from '@/lib/db'
-import { Sidebar } from './Sidebar'
+import { getUserProfile, listCustomers, getCustomer, setOnboardedStatus } from '@/lib/db'
+import { DashboardShell } from './DashboardShell'
+import { ImpersonationBanner } from '@/components/ImpersonationBanner'
 import { ToastProvider } from '@/components/Toast'
 
 export const metadata: Metadata = {
@@ -22,12 +24,27 @@ export default async function DashboardLayout({
     redirect('/login?redirect=/dashboard')
   }
 
-  // Check onboarding status scoped to user ID
+  const isSuperadmin = user.email === 'coderey.wiki@gmail.com'
+  const cookieStore = await cookies()
+  const impersonatedCustomerId = isSuperadmin
+    ? (cookieStore.get('chatin_impersonate_tenant')?.value || undefined)
+    : undefined
+
+  const impersonatedCustomer = impersonatedCustomerId
+    ? await getCustomer(impersonatedCustomerId)
+    : null
+
+  // Check onboarding status scoped to user ID & team membership
   const profile = await getUserProfile(user.id)
-  const userCustomers = await listCustomers(undefined, user.id)
+  const userCustomers = await listCustomers(
+    undefined,
+    user.id,
+    user.email ?? undefined,
+    impersonatedCustomerId,
+  )
 
   if (userCustomers.length > 0) {
-    // If user already has customer(s), ensure is_onboarded is true so they stay logged in
+    // If user already has customer(s) (either as owner or invited team member), ensure is_onboarded is true so they stay logged in
     if (!profile || profile.is_onboarded === false) {
       await setOnboardedStatus(user.id, true)
     }
@@ -42,19 +59,21 @@ export default async function DashboardLayout({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans antialiased selection:bg-emerald-500 selection:text-zinc-950">
-        
-        {/* Sidebar (Desktop + Mobile Drawer) */}
-        <Sidebar userEmail={userEmail} userName={userName} avatarUrl={avatarUrl} />
-
-        {/* Main Content Area */}
-        <div className="lg:ml-64 flex flex-col min-h-screen">
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-            {children}
-          </main>
-        </div>
-
-      </div>
+      <DashboardShell
+        userEmail={userEmail}
+        userName={userName}
+        avatarUrl={avatarUrl}
+        impersonationBanner={
+          impersonatedCustomer ? (
+            <ImpersonationBanner
+              customerId={impersonatedCustomer.id}
+              customerName={impersonatedCustomer.name}
+            />
+          ) : undefined
+        }
+      >
+        {children}
+      </DashboardShell>
     </ToastProvider>
   )
 }

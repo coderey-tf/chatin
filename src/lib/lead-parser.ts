@@ -45,24 +45,65 @@ const MONTH_NAMES: Record<string, number> = {
 
 const GREETING_WORDS = [
   "halo",
+  "hallo",
   "hi",
   "hello",
   "hay",
   "hey",
+  "helo",
   "pagi",
   "siang",
   "sore",
   "malam",
   "selamat",
   "permisi",
+  "misi",
+  "punten",
+  "kulonuwun",
+  "sampurasun",
   "assalam",
+  "assalamualaikum",
+  "samlikum",
   "min",
+  "mimin",
   "kak",
+  "kakak",
+  "mas",
+  "mbak",
+  "gan",
+  "bos",
+  "om",
+  "tante",
   "p",
+  "pp",
+  "ping",
   "hai",
   "bro",
   "sis",
-  "mimin",
+  "tes",
+  "test",
+  "testing",
+  "cek",
+  "info",
+  "tanya",
+  "nanya",
+  "spill",
+  "pricelist",
+  "pl",
+  "katalog",
+  "paket",
+  "harga",
+  "biaya",
+  "buka",
+  "bisa",
+  "mau",
+  "boleh",
+  "bioqu",
+  "bioquu",
+  "bioqquu",
+  "bioquuuu",
+  "link",
+  "via",
 ];
 
 const NAME_PATTERNS = [
@@ -72,17 +113,19 @@ const NAME_PATTERNS = [
   // 2. atas nama / a.n / a/n (stops at periods, commas, colons or before words like tgl/tanggal/untuk/di)
   /(?:atas\s+nama|a[./]n)\s*:?\s*([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
 
-  // 3. nama saya / namaku / saya / aku
-  /(?:nama\s*(?:saya|aku)?|namaku)\s*:?\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
-  /(?:saya|aku|namaku|gw|gue)\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
+  // 3. nama saya / namaku
+  /(?:^|\n|[.!?]\s*|(?:halo|hai|hallo|pagi|siang|sore|malam)\s*,?\s*)(?:nama\s*(?:saya|aku)?|namaku)\s*:?\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
 
-  // 4. dengan / perkenalkan / call me
-  /(?:dengan|perkenalkan)\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
+  // 4. saya / aku / gw / gue (must be anchored to line/sentence/greeting start)
+  /(?:^|\n|[.!?]\s*|(?:halo|hai|hallo|pagi|siang|sore|malam)\s*,?\s*)(?:saya|aku|namaku|gw|gue)\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
 
-  // 5. 1. Claudia (Numbered list format without "nama" label)
+  // 5. dengan / perkenalkan (must be anchored to start of line/sentence/greeting to prevent matching mid-sentence prepositions like "tertarik dengan...")
+  /(?:^|\n|[.!?]\s*|(?:halo|hai|hallo|pagi|siang|sore|malam)\s*,?\s*)(?:dengan|perkenalkan(?:\s*,?\s*(?:nama\s*(?:saya|aku)?|namaku|saya|aku))?)\s*:?\s+([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
+
+  // 6. 1. Claudia (Numbered list format without "nama" label)
   /(?:^|\n)\s*1[.)]\s*([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
 
-  // 6. 👤 Claudia (Emoji bullet without label)
+  // 7. 👤 Claudia (Emoji bullet without label)
   /(?:^|\n)\s*👤\s*([A-Za-z'-]{2,25}(?:\s+[A-Za-z'-]{2,25}){0,2})/i,
 ];
 
@@ -194,6 +237,261 @@ const NAME_STOP_WORDS = [
   "restaurant",
   "pemberkatan",
   "matrimony",
+  // Cancel, negation, and handoff stop words:
+  "gajadi",
+  "gakjadi",
+  "ga jadi",
+  "gak jadi",
+  "nggak jadi",
+  "ngak jadi",
+  "tidak jadi",
+  "tidakjadi",
+  "batal",
+  "cancel",
+  "skip",
+  "tidak",
+  "nggak",
+  "ngak",
+  "ga",
+  "gak",
+  "enggak",
+  "engga",
+  "ndak",
+  "ora",
+  "stop",
+  "cukup",
+  "selesai",
+  "udah",
+  "sudah",
+  "belum",
+  "blm",
+  "terimakasih",
+  "makasih",
+  "makasi",
+  "trims",
+  "thanks",
+  "thank",
+  "thankyou",
+  "sorry",
+  "maaf",
+  "admin",
+  "cs",
+  "orang",
+  "manusia",
+  "tes",
+  "test",
+  "testing",
+  "cek",
+  "ping",
+  "pp",
+  "p",
+  "spill",
+  "nanya",
+  "bioqu",
+  "bioquu",
+  "bioqquu",
+  "bioquuuu",
+  "bio",
+  "link",
+  "tautan",
+  "url",
+  "web",
+  "website",
+  "via",
+  "http",
+  "https",
+  "www",
+  "com",
+  "id",
+  "co",
+  "net",
+  "me",
+  "app",
+  "iklan",
+  "ads",
+  "ig",
+  "instagram",
+  "tiktok",
+  "fb",
+  "facebook",
+  "daftar",
+  // Pronouns & conversational subjects:
+  "aku",
+  "kau",
+  "gua",
+  "gw",
+  "gue",
+  "ane",
+  "kita",
+  "kami",
+  "kamu",
+  "anda",
+  "dia",
+  "lu",
+  "loe",
+  "boss",
+  "bos",
+  // Action verbs & intention (prevents "Kak Butuh", "Kak Pengen", "Kak Cari", etc.):
+  "bisa",
+  "dapat",
+  "kalo",
+  "kalau",
+  "berapa",
+  "ingin",
+  "pengen",
+  "pengin",
+  "kepengen",
+  "kepingin",
+  "butuh",
+  "membutuhkan",
+  "perlu",
+  "memerlukan",
+  "cari",
+  "mencari",
+  "minat",
+  "berminat",
+  "tertarik",
+  "penasaran",
+  "suka",
+  "rencana",
+  "merencanakan",
+  "pesan",
+  "order",
+  "sewa",
+  "rental",
+  "beli",
+  "akan",
+  "bakal",
+  "hendak",
+  "niat",
+  "berniat",
+  "bermaksud",
+  "harap",
+  "berharap",
+  "mohon",
+  "tolong",
+  "minta",
+  "bantu",
+  "bantuan",
+  "kasih",
+  "beri",
+  "kirim",
+  "tau",
+  "tahu",
+  "ketemu",
+  "lihat",
+  "liat",
+  "nonton",
+  "baca",
+  "dengar",
+  "coba",
+  "nyoba",
+  "pilih",
+  "ambil",
+  "hubungi",
+  "kontak",
+  "chat",
+  // Time & relative states:
+  "lagi",
+  "sedang",
+  "baru",
+  "telah",
+  "masih",
+  "sempat",
+  "lusa",
+  "kemarin",
+  "dulu",
+  "pas",
+  "waktu",
+  "saat",
+  "ketika",
+  "depan",
+  "belakang",
+  "lalu",
+  "skrg",
+  // Relative locations & particles:
+  "sini",
+  "disini",
+  "situ",
+  "disitu",
+  "sana",
+  "disana",
+  "daerah",
+  "aja",
+  "saja",
+  "deh",
+  "kan",
+  "kok",
+  "loh",
+  "lho",
+  "lah",
+  "kah",
+  "pun",
+  "pula",
+  "banget",
+  "bgt",
+  "sekali",
+  "terlalu",
+  "agak",
+  "sedikit",
+  "banyak",
+  "kurang",
+  "lebih",
+  "kira",
+  "sekitar",
+  "sama",
+  "buat",
+  "pada",
+  "tentang",
+  "soal",
+  "mengenai",
+  "tapi",
+  "tetapi",
+  "namun",
+  "karena",
+  "sebab",
+  "sehingga",
+  "cuma",
+  "hanya",
+  "sekedar",
+  "iseng",
+  // Business, media & transaction terms:
+  "portofolio",
+  "portfolio",
+  "brosur",
+  "layanan",
+  "jasa",
+  "produk",
+  "foto",
+  "video",
+  "hasil",
+  "review",
+  "testimoni",
+  "kantor",
+  "biaya",
+  "tarif",
+  "ongkos",
+  "diskon",
+  "promo",
+  "dp",
+  "bayar",
+  "lunas",
+  "kirimkan",
+  "berikan",
+  "tolongkan",
+  "jelaskan",
+  "konsultasi",
+  // False positive indicators:
+  "anonim",
+  "anonymous",
+  "rahasia",
+  "user",
+  "customer",
+  "guest",
+  "none",
+  "null",
+  "undefined",
+  "nama",
 ];
 
 const LOCATIONS = [
@@ -303,18 +601,56 @@ function extractExplicitFormLine(
 }
 
 /**
+ * Check if a word is a stop word or derived from a stop word with Indonesian affixes/suffixes
+ */
+export function isStopWord(w: string): boolean {
+  const clean = w.toLowerCase().replace(/[^a-z]/g, "");
+  if (!clean || clean.length < 2) return true;
+  if (NAME_STOP_WORDS.includes(clean)) return true;
+
+  // Indonesian common suffixes: -nya, -ku, -mu, -kan, -an, -i
+  if (clean.endsWith("nya") && clean.length > 5 && NAME_STOP_WORDS.includes(clean.slice(0, -3))) return true;
+  if (clean.endsWith("ku") && clean.length > 4 && NAME_STOP_WORDS.includes(clean.slice(0, -2))) return true;
+  if (clean.endsWith("mu") && clean.length > 4 && NAME_STOP_WORDS.includes(clean.slice(0, -2))) return true;
+  if (clean.endsWith("kan") && clean.length > 5 && NAME_STOP_WORDS.includes(clean.slice(0, -3))) return true;
+  if (clean.endsWith("an") && clean.length > 4 && NAME_STOP_WORDS.includes(clean.slice(0, -2))) return true;
+  if (clean.endsWith("i") && clean.length > 4 && NAME_STOP_WORDS.includes(clean.slice(0, -1))) return true;
+
+  return false;
+}
+
+/**
  * Clean and format person name, stripping emojis and stop words
  */
 function cleanExtractedName(raw: string): string | undefined {
+  if (!raw) return undefined;
   const firstPart = raw.split(/[\n\r:,]/)[0].trim();
 
-  const words = firstPart.split(/\s+/).filter((w) => {
-    const cleanW = w.toLowerCase().replace(/[^a-z]/g, "");
-    return cleanW.length >= 2 && !NAME_STOP_WORDS.includes(cleanW);
-  });
+  // If text contains URL, domain extension, path slash, or bio link, it is NEVER a person's name
+  if (/https?:\/\/|\.id\b|\.com\b|\.me\b|\.co\b|\.link\b|www\.|\/|bioqu|linktr/i.test(firstPart)) {
+    return undefined;
+  }
 
-  if (words.length > 0) {
-    const cleanName = words.slice(0, 3).join(" ");
+  const rawWords = firstPart
+    .split(/\s+/)
+    .map((w) => w.toLowerCase().replace(/[^a-z]/g, ""))
+    .filter(Boolean);
+  if (rawWords.length === 0) return undefined;
+
+  // Stop scanning as soon as we encounter a stop word or sentence keyword (e.g. "Claudia mau tanya" -> "Claudia", "butuh dekor" -> none)
+  const nameWords: string[] = [];
+  for (const w of rawWords) {
+    if (isStopWord(w)) {
+      break; // Stop at first stop word / conversational verb!
+    }
+    if (w.length >= 2) {
+      nameWords.push(w);
+    }
+  }
+
+  // A valid human name is 1 to 3 words
+  if (nameWords.length >= 1 && nameWords.length <= 3) {
+    const cleanName = nameWords.join(" ");
     return cleanName.replace(/\b\w/g, (c) => c.toUpperCase());
   }
   return undefined;
@@ -410,11 +746,12 @@ function isFuzzyMatch(textWord: string, targetKeyword: string): boolean {
     return true;
   }
 
-  // Apply Levenshtein fuzzy matching only for longer words (>= 5 characters) to avoid false positives on short words (e.g. "halo" vs "hall")
-  if (w.length >= 5 && k.length >= 5) {
+  // Apply Levenshtein fuzzy matching for words >= 4 characters to allow common 1-letter typos
+  // (e.g. "rmah" -> "rumah", "nikh" -> "nikah", "lmaran" -> "lamaran")
+  if (w.length >= 4 && k.length >= 4) {
     const maxLen = Math.max(w.length, k.length);
     const dist = levenshteinDistance(w, k);
-    // Allow up to 2 typos for words >= 7 chars, or 1 typo for words 5-6 chars
+    // Allow up to 2 typos for words >= 7 chars, or 1 typo for words 4-6 chars
     const maxAllowedDist = maxLen >= 7 ? 2 : 1;
     if (dist <= maxAllowedDist) return true;
   }
@@ -432,7 +769,7 @@ export interface LeadData {
 /**
  * Extract one field's value from a single message text.
  */
-function extractFieldValue(text: string, field: BotField): string | undefined {
+export function extractFieldValue(text: string, field: BotField): string | undefined {
   const lower = text.toLowerCase();
 
   switch (field.type) {
@@ -493,6 +830,26 @@ function extractFieldValue(text: string, field: BotField): string | undefined {
     }
 
     case "select": {
+      // 1. If select field has keywords configured, check keywords first (including typo fuzzy match)
+      if (field.keywords && Object.keys(field.keywords).length > 0) {
+        const explicit = extractExplicitFormLine(text, field);
+        const targetText = explicit ? explicit.toLowerCase() : lower;
+        const words = targetText
+          .split(/[\s:,\-._/\n\r]+/)
+          .filter((w) => w.length >= 3);
+
+        for (const [value, keywords] of Object.entries(field.keywords)) {
+          if (keywords.some((k) => targetText.includes(k.toLowerCase()))) {
+            return value;
+          }
+          for (const kw of keywords) {
+            if (words.some((word) => isFuzzyMatch(word, kw))) {
+              return value;
+            }
+          }
+        }
+      }
+
       let optionsList = field.options;
       if (!optionsList || optionsList.length === 0) {
         if (field.placeholder) {
@@ -510,6 +867,18 @@ function extractFieldValue(text: string, field: BotField): string | undefined {
           return opt;
         }
       }
+
+      // 2. Fuzzy match against options
+      const words = targetText
+        .split(/[\s:,\-._/\n\r]+/)
+        .filter((w) => w.length >= 3);
+      for (const opt of optionsList) {
+        const optWords = opt.toLowerCase().split(/[\s/()]+/).filter((w) => w.length >= 3);
+        if (words.some((w) => optWords.some((ow) => isFuzzyMatch(w, ow)))) {
+          return opt;
+        }
+      }
+
       if (explicit) {
         for (const opt of optionsList) {
           if (lower.includes(opt.toLowerCase())) {
@@ -577,23 +946,38 @@ function extractFieldValue(text: string, field: BotField): string | undefined {
           .filter(Boolean);
 
         for (const line of lines) {
-          // Skip if line contains numbers, colons, emojis, or is too long
-          if (/\d/.test(line) || line.includes(":") || line.length > 35)
+          // Skip if line contains numbers, colons, emojis, slashes, or is too long/short
+          if (/\d/.test(line) || line.includes(":") || line.includes("/") || line.includes(".") || line.length > 35 || line.length < 2)
             continue;
 
-          // Skip if line contains greetings
-          if (GREETING_WORDS.some((gw) => line.toLowerCase().includes(gw)))
+          // Skip if line has more than 3 words (names are at most 3 words, sentences have more)
+          if (line.trim().split(/\s+/).length > 3)
+            continue;
+
+          // Skip if line looks like a link, domain, or bio link
+          if (/https?:\/\/|\.id\b|\.com\b|\.me\b|\.co\b|\.link\b|www\.|\/|bioqu|linktr/i.test(line))
+            continue;
+
+          const lineLower = line.toLowerCase().replace(/[^a-z]/g, "");
+
+          // Skip if line matches greetings, inquiries, testing, or stop words
+          if (GREETING_WORDS.some((gw) => lineLower === gw || lineLower.startsWith(gw + ' ') || lineLower.endsWith(' ' + gw)))
+            continue;
+
+          if (isStopWord(lineLower))
             continue;
 
           // Skip if line parses as date
           if (parseIndonesianDate(line)) continue;
 
           // Skip if line matches city location
-          if (LOCATIONS.some((loc) => line.toLowerCase().includes(loc)))
+          if (LOCATIONS.some((loc) => lineLower.includes(loc)))
             continue;
 
           const cleaned = cleanExtractedName(line);
-          if (cleaned) return cleaned;
+          if (cleaned && !isStopWord(cleaned.toLowerCase()) && !GREETING_WORDS.includes(cleaned.toLowerCase())) {
+            return cleaned;
+          }
         }
 
         return undefined;
@@ -616,26 +1000,31 @@ function extractFieldValue(text: string, field: BotField): string | undefined {
  */
 export function isGreeting(text: string, fields: BotField[]): boolean {
   const lower = text.toLowerCase().trim();
-  const hasGreeting = GREETING_WORDS.some((gw) => lower.includes(gw));
-  if (!hasGreeting || lower.length > 80) return false;
+  if (!lower) return false;
 
-  // Check if message contains any field-relevant keywords
+  // 1. Check if message contains explicit form line or explicit name pattern
   for (const field of fields) {
-    if (field.type === "keyword" && field.keywords) {
-      for (const keywords of Object.values(field.keywords)) {
-        if (keywords.some((k) => lower.includes(k.toLowerCase()))) return false;
-      }
-    }
-    if (field.type === "date" && /\d/.test(text) && lower.length > 10)
-      return false;
+    if (extractExplicitFormLine(text, field)) return false;
     if (
       (field.key === "name" || field.key === "contact_name") &&
-      (NAME_PATTERNS.some((p) => p.test(text)) ||
-        extractExplicitFormLine(text, field))
+      NAME_PATTERNS.some((p) => p.test(text))
     )
       return false;
   }
-  return true;
+
+  // 2. Check if words in message contain greeting/test keywords
+  const words = lower.split(/[\s,!.?_/-]+/).filter(Boolean);
+  const hasGreetingWord = words.some((w) => GREETING_WORDS.includes(w));
+  if (hasGreetingWord && lower.length <= 80 && !text.includes('\n')) {
+    return true;
+  }
+
+  // 3. Short 1-2 word opening phrases (<= 25 chars without colons, digits, or linebreaks)
+  if (lower.length <= 25 && !text.includes(':') && !/\d/.test(text) && !text.includes('\n')) {
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -664,9 +1053,21 @@ export function accumulateLeadData(
 ): LeadData {
   const accumulated: Record<string, string> = { ...existingData };
 
+  // If this is the start of a conversation and the current message is a greeting/test, do not extract any field values
+  if (history.length <= 1 && Object.keys(existingData).length === 0 && isGreeting(currentMessage, fields)) {
+    return {
+      field_values: {},
+      is_complete: false,
+      missing_fields: fields.filter(f => f.required).map(f => f.key),
+    };
+  }
+
   // Extract backwards from history (older to newer)
   for (const item of history) {
     if (item.role === "user" && item.content) {
+      // Do not extract names/data from pure greetings or trigger-only messages in history!
+      if (isGreeting(item.content, fields)) continue;
+
       const extracted = extractFromText(item.content, fields);
       for (const [k, v] of Object.entries(extracted)) {
         if (v) accumulated[k] = v;

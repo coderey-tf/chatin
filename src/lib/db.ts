@@ -16,6 +16,19 @@ export interface Customer {
   onboarded_at: string | null;
 }
 
+export interface CustomerMember {
+  id: string;
+  customer_id: string;
+  user_id: string | null;
+  user_email: string;
+  role: "owner" | "admin" | "agent";
+  status: "active" | "invited" | string;
+  created_at: string;
+  updated_at?: string;
+  full_name?: string | null;
+  avatar_url?: string | null;
+}
+
 export interface SetupLink {
   id: string;
   customer_id: string;
@@ -217,12 +230,29 @@ export async function listCustomers(
   status?: string,
   userId?: string,
   userEmail?: string,
+  impersonateCustomerId?: string,
 ): Promise<Customer[]> {
   try {
     const sb = createAdminClient();
 
+    // 1. If Impersonation Mode is active, fetch & return the target customer directly
+    if (impersonateCustomerId) {
+      const imp = await getCustomer(impersonateCustomerId);
+      if (imp) return [imp];
+    }
+
     // Sync status with KirimDev BSP platform before listing
     await syncCustomersWithKirimDev();
+
+    // If userId is provided but userEmail is not, resolve userEmail automatically from auth
+    if (userId && !userEmail) {
+      try {
+        const { data: userData } = await sb.auth.admin.getUserById(userId);
+        if (userData?.user?.email) {
+          userEmail = userData.user.email;
+        }
+      } catch {}
+    }
 
     // Auto-heal: automatically link any existing customer whose email matches userEmail but user_id is null
     if (userId && userEmail) {
@@ -233,6 +263,7 @@ export async function listCustomers(
         .is("user_id", null);
     }
 
+    // 2. Fetch Owned Customers
     let query = sb
       .from("customers")
       .select("*")
@@ -244,17 +275,402 @@ export async function listCustomers(
     }
 
     if (status) query = query.eq("status", status);
-    const { data, error } = await query;
+    const { data: ownedData, error } = await query;
     if (error) {
       console.warn("listCustomers warning:", error.message);
-      return [];
     }
-    return data || [];
+
+    const customerMap = new Map<string, Customer>();
+    for (const c of ownedData || []) {
+      customerMap.set(c.id, c);
+    }
+
+    // 3. Fetch Shared Customers from customer_members table
+    if (userId || userEmail) {
+      try {
+        let memberQuery = sb
+          .from("customer_members")
+          .select("customer_id, user_email, user_id");
+        if (userId && userEmail) {
+          memberQuery = memberQuery.or(
+            `user_id.eq.${userId},user_email.eq.${userEmail}`,
+          );
+        } else if (userId) {
+          memberQuery = memberQuery.eq("user_id", userId);
+        } else if (userEmail) {
+          memberQuery = memberQuery.eq("user_email", userEmail);
+        }
+
+        const { data: memberRows } = await memberQuery;
+        if (memberRows && memberRows.length > 0) {
+          const sharedCustIds = memberRows
+            .map((r) => r.customer_id)
+            .filter((id) => !customerMap.has(id));
+          if (sharedCustIds.length > 0) {
+            let sharedQuery = sb
+              .from("customers")
+              .select("*")
+              .in("id", sharedCustIds);
+            if (status) sharedQuery = sharedQuery.eq("status", status);
+            const { data: sharedCusts } = await sharedQuery;
+            for (const sc of sharedCusts || []) {
+              customerMap.set(sc.id, sc);
+            }
+          }
+
+          // Auto-link user_id in customer_members if user_email matches but user_id is null
+          if (userId && userEmail) {
+            await sb
+              .from("customer_members")
+              .update({ user_id: userId, status: "active" })
+              .eq("user_email", userEmail)
+              .is("user_id", null);
+          }
+        }
+      } catch {}
+
+      // 4. Fallback check in metadata.members (for resilience)
+      if (userEmail || userId) {
+        const cleanEmail = userEmail ? userEmail.toLowerCase().trim() : "";
+        const { data: allCusts } = await sb.from("customers").select("*");
+        for (const c of allCusts || []) {
+          if (customerMap.has(c.id)) continue;
+          const meta =
+            typeof c.metadata === "object" && c.metadata !== null
+              ? (c.metadata as Record<string, unknown>)
+              : {};
+          const members = Array.isArray(meta.members)
+            ? (meta.members as CustomerMember[])
+            : [];
+          const isMember = members.some(
+            (m) =>
+              (cleanEmail &&
+                m.user_email &&
+                m.user_email.toLowerCase() === cleanEmail) ||
+              (userId && m.user_id && m.user_id === userId),
+          );
+
+          if (isMember) {
+            if (!status || c.status === status) {
+              customerMap.set(c.id, c);
+            }
+
+            // Auto-heal: set user_id on metadata.members if not yet linked
+            if (userId && cleanEmail) {
+              let updated = false;
+              const newMembers = members.map((m) => {
+                if (
+                  m.user_email &&
+                  m.user_email.toLowerCase() === cleanEmail &&
+                  (!m.user_id || m.status !== "active")
+                ) {
+                  updated = true;
+                  return { ...m, user_id: userId, status: "active" as const };
+                }
+                return m;
+              });
+              if (updated) {
+                await sb
+                  .from("customers")
+                  .update({ metadata: { ...meta, members: newMembers } })
+                  .eq("id", c.id);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(customerMap.values());
   } catch (err) {
     console.warn("listCustomers exception:", err);
     return [];
   }
 }
+
+// ─── Team Members & Role Management Helpers ───
+
+export async function listCustomerMembers(
+  customerId: string,
+): Promise<CustomerMember[]> {
+  const sb = createAdminClient();
+  const members: CustomerMember[] = [];
+  const memberEmails = new Set<string>();
+
+  // 1. Fetch Primary Owner
+  const cust = await getCustomer(customerId);
+  if (cust && cust.user_id) {
+    const ownerProfile = await getUserProfile(cust.user_id);
+    const ownerEmail = cust.email || ownerProfile?.full_name || "Owner";
+    memberEmails.add(ownerEmail.toLowerCase());
+    members.push({
+      id: `owner_${cust.user_id}`,
+      customer_id: customerId,
+      user_id: cust.user_id,
+      user_email: cust.email || "Owner",
+      role: "owner",
+      status: "active",
+      created_at: cust.created_at || new Date().toISOString(),
+      full_name: ownerProfile?.full_name || cust.name || "Owner",
+      avatar_url: ownerProfile?.avatar_url || null,
+    });
+  }
+
+  // 2. Fetch from customer_members table
+  try {
+    const { data: dbMembers, error } = await sb
+      .from("customer_members")
+      .select("*")
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: true });
+
+    if (!error && Array.isArray(dbMembers)) {
+      for (const m of dbMembers) {
+        if (memberEmails.has(m.user_email.toLowerCase())) continue;
+        memberEmails.add(m.user_email.toLowerCase());
+
+        let full_name: string | null = null;
+        let avatar_url: string | null = null;
+        if (m.user_id) {
+          const p = await getUserProfile(m.user_id);
+          full_name = p?.full_name || null;
+          avatar_url = p?.avatar_url || null;
+        }
+
+        members.push({
+          id: m.id,
+          customer_id: m.customer_id,
+          user_id: m.user_id,
+          user_email: m.user_email,
+          role: m.role || "agent",
+          status: m.status || "active",
+          created_at: m.created_at,
+          updated_at: m.updated_at,
+          full_name,
+          avatar_url,
+        });
+      }
+      return members;
+    }
+  } catch {}
+
+  // 3. Fallback: Read from customers.metadata.members
+  if (cust) {
+    const meta =
+      typeof cust.metadata === "object" && cust.metadata !== null
+        ? (cust.metadata as Record<string, unknown>)
+        : {};
+    const metaMembers = Array.isArray(meta.members)
+      ? (meta.members as CustomerMember[])
+      : [];
+    for (const m of metaMembers) {
+      if (memberEmails.has(m.user_email.toLowerCase())) continue;
+      memberEmails.add(m.user_email.toLowerCase());
+      members.push(m);
+    }
+  }
+
+  return members;
+}
+
+export async function addCustomerMember(
+  customerId: string,
+  email: string,
+  role: string = "agent",
+): Promise<CustomerMember> {
+  const sb = createAdminClient();
+  const cleanEmail = email.toLowerCase().trim();
+
+  const cust = await getCustomer(customerId);
+  if (!cust) throw new Error("Customer not found");
+
+  if (cust.email && cust.email.toLowerCase() === cleanEmail) {
+    throw new Error("Email ini adalah pemilik utama bisnis");
+  }
+
+  // Check if user already exists in auth.users/profiles
+  let linkedUserId: string | null = null;
+  let fullName: string | null = null;
+  let avatarUrl: string | null = null;
+
+  try {
+    const { data: users } = await sb.auth.admin.listUsers();
+    const existingUser = users?.users?.find(
+      (u) => u.email?.toLowerCase() === cleanEmail,
+    );
+    if (existingUser) {
+      linkedUserId = existingUser.id;
+      const p = await getUserProfile(existingUser.id);
+      fullName = p?.full_name || null;
+      avatarUrl = p?.avatar_url || null;
+    }
+  } catch {}
+
+  // 1. Try insert into customer_members table
+  try {
+    const { data, error } = await sb
+      .from("customer_members")
+      .insert({
+        customer_id: customerId,
+        user_email: cleanEmail,
+        user_id: linkedUserId,
+        role: role || "agent",
+        status: linkedUserId ? "active" : "invited",
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      return {
+        ...data,
+        full_name: fullName,
+        avatar_url: avatarUrl,
+      };
+    }
+  } catch {}
+
+  // 2. Fallback: Save to customers.metadata.members
+  const meta =
+    typeof cust.metadata === "object" && cust.metadata !== null
+      ? (cust.metadata as Record<string, unknown>)
+      : {};
+  const existingMembers = Array.isArray(meta.members)
+    ? (meta.members as CustomerMember[])
+    : [];
+
+  if (
+    existingMembers.some(
+      (m) => m.user_email && m.user_email.toLowerCase() === cleanEmail,
+    )
+  ) {
+    throw new Error("Email sudah terdaftar sebagai anggota tim bisnis ini");
+  }
+
+  const newMember: CustomerMember = {
+    id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    customer_id: customerId,
+    user_id: linkedUserId,
+    user_email: cleanEmail,
+    role: (role as any) || "agent",
+    status: linkedUserId ? "active" : "invited",
+    created_at: new Date().toISOString(),
+    full_name: fullName,
+    avatar_url: avatarUrl,
+  };
+
+  meta.members = [...existingMembers, newMember];
+  await sb.from("customers").update({ metadata: meta }).eq("id", customerId);
+
+  return newMember;
+}
+
+export async function updateCustomerMember(
+  memberId: string,
+  customerId: string,
+  updates: { user_email?: string; role?: string },
+): Promise<void> {
+  const sb = createAdminClient();
+  const cleanEmail = updates.user_email
+    ? updates.user_email.toLowerCase().trim()
+    : undefined;
+
+  let linkedUserId: string | null = null;
+  if (cleanEmail) {
+    try {
+      const { data: users } = await sb.auth.admin.listUsers();
+      const existingUser = users?.users?.find(
+        (u) => u.email?.toLowerCase() === cleanEmail,
+      );
+      if (existingUser) linkedUserId = existingUser.id;
+    } catch {}
+  }
+
+  // 1. Try updating customer_members table
+  try {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (cleanEmail) payload.user_email = cleanEmail;
+    if (updates.role) payload.role = updates.role;
+    if (linkedUserId) {
+      payload.user_id = linkedUserId;
+      payload.status = "active";
+    }
+
+    const { error } = await sb
+      .from("customer_members")
+      .update(payload)
+      .eq("id", memberId)
+      .eq("customer_id", customerId);
+
+    if (!error) return;
+  } catch {}
+
+  // 2. Fallback: Update in customers.metadata.members
+  const cust = await getCustomer(customerId);
+  if (!cust) return;
+
+  const meta =
+    typeof cust.metadata === "object" && cust.metadata !== null
+      ? (cust.metadata as Record<string, unknown>)
+      : {};
+  const members = Array.isArray(meta.members)
+    ? (meta.members as CustomerMember[])
+    : [];
+
+  const updatedMembers = members.map((m) => {
+    if (m.id === memberId) {
+      return {
+        ...m,
+        user_email: cleanEmail || m.user_email,
+        role: (updates.role as any) || m.role,
+        user_id: linkedUserId || m.user_id,
+        status: linkedUserId ? "active" : m.status,
+        updated_at: new Date().toISOString(),
+      };
+    }
+    return m;
+  });
+
+  meta.members = updatedMembers;
+  await sb.from("customers").update({ metadata: meta }).eq("id", customerId);
+}
+
+export async function removeCustomerMember(
+  memberId: string,
+  customerId: string,
+): Promise<void> {
+  const sb = createAdminClient();
+
+  // 1. Try delete from customer_members table
+  try {
+    await sb
+      .from("customer_members")
+      .delete()
+      .eq("id", memberId)
+      .eq("customer_id", customerId);
+  } catch {}
+
+  // 2. Also remove from customers.metadata.members
+  try {
+    const cust = await getCustomer(customerId);
+    if (cust) {
+      const meta =
+        typeof cust.metadata === "object" && cust.metadata !== null
+          ? (cust.metadata as Record<string, unknown>)
+          : {};
+      const members = Array.isArray(meta.members)
+        ? (meta.members as CustomerMember[])
+        : [];
+      meta.members = members.filter((m) => m.id !== memberId);
+      await sb
+        .from("customers")
+        .update({ metadata: meta })
+        .eq("id", customerId);
+    }
+  } catch {}
+}
+
 
 // ─── Setup Link Helpers ───
 
@@ -333,6 +749,8 @@ export async function upsertBotConfig(data: {
   test_mode_enabled?: boolean | number;
   test_phone_numbers?: string;
   ignored_phone_numbers?: string;
+  trigger_filter_enabled?: boolean | number;
+  trigger_keywords?: string;
   config?: Record<string, unknown>;
   fields?: BotField[];
   templates?: Record<string, string>;
@@ -375,6 +793,16 @@ export async function upsertBotConfig(data: {
       : {}),
     ...(data.ignored_phone_numbers !== undefined
       ? { ignored_phone_numbers: data.ignored_phone_numbers }
+      : {}),
+    ...(data.trigger_filter_enabled !== undefined
+      ? {
+          trigger_filter_enabled:
+            data.trigger_filter_enabled === true ||
+            data.trigger_filter_enabled === 1,
+        }
+      : {}),
+    ...(data.trigger_keywords !== undefined
+      ? { trigger_keywords: data.trigger_keywords }
       : {}),
   };
 
@@ -553,6 +981,10 @@ export interface InboxContact {
   last_message_at: string;
   last_inbound_at: string | null;
   is_24h_open: boolean;
+  last_direction?: "inbound" | "outbound";
+  last_status?: string;
+  lead_status?: string;
+  needs_reply?: boolean;
 }
 
 export async function listInboxContacts(
@@ -573,7 +1005,7 @@ export async function listInboxContacts(
   let query = sb
     .from("message_logs")
     .select(
-      "customer_id, contact_phone, content, created_at, direction, customers(name)",
+      "customer_id, contact_phone, content, created_at, direction, status, customers(name)",
     )
     .order("created_at", { ascending: false });
 
@@ -589,10 +1021,10 @@ export async function listInboxContacts(
   const now = new Date().getTime();
   const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
 
-  // We also fetch leads to get lead contact_name and last_inbound_at
+  // We also fetch leads to get lead contact_name, last_inbound_at, and status
   let leadsQuery = sb
     .from("leads")
-    .select("customer_id, contact_phone, contact_name, last_inbound_at");
+    .select("customer_id, contact_phone, contact_name, last_inbound_at, status");
   if (targetCustomerIds.length > 0) {
     leadsQuery = leadsQuery.in("customer_id", targetCustomerIds);
   }
@@ -600,12 +1032,13 @@ export async function listInboxContacts(
 
   const leadMap = new Map<
     string,
-    { contact_name: string | null; last_inbound_at: string | null }
+    { contact_name: string | null; last_inbound_at: string | null; status: string | null }
   >();
   for (const l of leads || []) {
     leadMap.set(`${l.customer_id}_${l.contact_phone}`, {
       contact_name: l.contact_name,
       last_inbound_at: l.last_inbound_at,
+      status: l.status,
     });
   }
 
@@ -622,6 +1055,8 @@ export async function listInboxContacts(
         ? now - new Date(lastInbound).getTime() < TWENTY_FOUR_HOURS
         : false;
 
+      const direction = (row.direction as "inbound" | "outbound") || "inbound";
+
       map.set(key, {
         contact_phone: row.contact_phone,
         contact_name: leadInfo?.contact_name || row.contact_phone,
@@ -631,6 +1066,10 @@ export async function listInboxContacts(
         last_message_at: row.created_at,
         last_inbound_at: lastInbound,
         is_24h_open: isInboundOpen,
+        last_direction: direction,
+        last_status: row.status || undefined,
+        lead_status: leadInfo?.status || "Inquiry",
+        needs_reply: direction === "inbound",
       });
     }
   }

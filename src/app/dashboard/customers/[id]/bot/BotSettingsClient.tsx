@@ -39,11 +39,13 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
   const [followup, setFollowup] = useState('')
   const [completion, setCompletion] = useState('')
   const [pricelistLinks, setPricelistLinks] = useState<Record<string, string>>({})
-  const [preset, setPreset] = useState('generic')
+  const [preset, setPreset] = useState('wedding_decor')
   const [enabled, setEnabled] = useState(true)
   const [testModeEnabled, setTestModeEnabled] = useState(false)
   const [testPhoneNumbers, setTestPhoneNumbers] = useState('')
   const [ignoredPhoneNumbers, setIgnoredPhoneNumbers] = useState('')
+  const [triggerFilterEnabled, setTriggerFilterEnabled] = useState(false)
+  const [triggerKeywords, setTriggerKeywords] = useState('')
   const [newContactsOnly, setNewContactsOnly] = useState(true)
   const [botEnabledAt, setBotEnabledAt] = useState<string | null>(null)
 
@@ -116,6 +118,8 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
   const [simLeadValues, setSimLeadValues] = useState<Record<string, string>>({})
   const [simIsComplete, setSimIsComplete] = useState(false)
   const [simIsTyping, setSimIsTyping] = useState(false)
+  const [simTriggerActivated, setSimTriggerActivated] = useState(false)
+  const [simTriggerFailed, setSimTriggerFailed] = useState(false)
   const chatCanvasRef = useRef<HTMLDivElement>(null)
 
   const fetchConfig = useCallback(async () => {
@@ -144,6 +148,8 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
         setTestModeEnabled(configJson.test_mode_enabled === true)
         setTestPhoneNumbers(configJson.test_phone_numbers || '')
         setIgnoredPhoneNumbers(configJson.ignored_phone_numbers || '')
+        setTriggerFilterEnabled(configJson.trigger_filter_enabled === true)
+        setTriggerKeywords(configJson.trigger_keywords || '')
         setNewContactsOnly(configJson.new_contacts_only !== false)
         setBotEnabledAt(configJson.bot_enabled_at ? String(configJson.bot_enabled_at) : null)
         setBotMode((configJson.bot_mode as 'template' | 'custom') || 'template')
@@ -206,6 +212,8 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
           test_mode_enabled: testModeEnabled,
           test_phone_numbers: testPhoneNumbers,
           ignored_phone_numbers: ignoredPhoneNumbers,
+          trigger_filter_enabled: triggerFilterEnabled,
+          trigger_keywords: triggerKeywords,
           new_contacts_only: newContactsOnly,
           bot_enabled_at: effectiveBotEnabledAt,
           bot_mode: botMode,
@@ -228,8 +236,8 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
     } finally { setSaving(false) }
   }
 
-  // Send message in Interactive Sandbox Chat with Typing Mode simulation
-  const handleSendSimMessage = (e?: React.FormEvent) => {
+  // Send message in Interactive Sandbox Chat with Typing Mode simulation & MiMo Guardrail v2
+  const handleSendSimMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     const userText = simInput.trim()
     if (!userText || simIsTyping) return
@@ -237,10 +245,56 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
     setSimInput('')
     const nextHistory = [...simHistory, { role: 'user', content: userText }]
     setSimHistory(nextHistory)
+
+    // Check if Trigger Filter is active in Simulator
+    if (triggerFilterEnabled && triggerKeywords.trim() && !simIsComplete) {
+      const keywords = triggerKeywords
+        .split(/[\n,;]+/)
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean)
+      const userTextLower = userText.toLowerCase()
+      const hasTrigger = keywords.some((kw) => userTextLower.includes(kw))
+
+      // 1. Jika percakapan sudah ditandai gagal pemicu di pesan pertama (Manual Chat):
+      if (simTriggerFailed) {
+        setSimIsTyping(false)
+        setSimHistory(prev => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: `🔇 _[Simulasi Filter Pemicu]_: Percakapan ini telah **dialihkan ke Admin CS** karena pesan awal tidak mengandung link/kata kunci pemicu.\n\nPesan baru ini tetap dicatat di Live Inbox tanpa auto-reply bot (bot tidak akan menyela percakapan manual).`,
+          },
+        ])
+        return
+      }
+
+      // 2. Jika ini adalah pesan pertama dan bot belum aktif:
+      if (!simTriggerActivated) {
+        if (hasTrigger) {
+          // Kata kunci pemicu berhasil di pesan pertama!
+          setSimTriggerActivated(true)
+          setSimTriggerFailed(false)
+        } else {
+          // Pesan pertama GAGAL memuat kata kunci pemicu -> Kunci percakapan ini untuk Admin CS
+          setSimIsTyping(false)
+          setSimTriggerActivated(false)
+          setSimTriggerFailed(true)
+          setSimHistory(prev => [
+            ...prev,
+            {
+              role: 'assistant',
+              content: `🔇 _[Simulasi Filter Pemicu]_: Pesan awal ini **tidak memicu bot** karena tidak mengandung link/kata kunci pemicu (\`${keywords.join(', ')}\`).\n\nPercakapan ini dialihkan sepenuhnya ke Admin CS di Live Inbox. Seluruh pesan lanjutan dari kontak ini tidak akan memicu bot.`,
+            },
+          ])
+          return
+        }
+      }
+    }
+
     setSimIsTyping(true)
 
-    setTimeout(() => {
-      // Run Chat Engine using current UI state (fields, templates, pricelist_links)
+    try {
+      // 1. Run local Chat Engine draft generator using current UI state (fields, templates, pricelist_links)
       const result = handleChat(
         userText,
         nextHistory,
@@ -253,19 +307,66 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
         }
       )
 
-      if (result.reply) {
-        setSimHistory(prev => [...prev, { role: 'assistant', content: result.reply }])
-      }
+      let finalReply = result.reply
+      let currentLeadData = { ...simLeadValues, ...(result.leadData?.field_values || {}) }
 
-      if (result.leadData) {
-        setSimLeadValues(result.leadData.field_values || {})
-        if (result.leadData.is_complete) {
-          setSimIsComplete(true)
+      // 2. Call Guardrail v2 / MiMo Layer for deep intent check and anti-hallucination
+      try {
+        const grController = new AbortController()
+        const grTimeout = setTimeout(() => grController.abort(), 20000)
+
+        const guardrailRes = await fetch('/api/guardrail', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_message: userText,
+            draft_reply: result.reply,
+            chat_history: nextHistory,
+            lead_data: currentLeadData,
+            bot_rules: {
+              business_name: customerName || 'Bisnis Anda',
+              fields: editingFields,
+              pricelist_links: pricelistLinks,
+            },
+          }),
+          signal: grController.signal,
+        })
+        clearTimeout(grTimeout)
+
+        if (guardrailRes.ok) {
+          const gr = await guardrailRes.json()
+          if (gr.extracted_entities && Object.keys(gr.extracted_entities).length > 0) {
+            currentLeadData = { ...currentLeadData, ...gr.extracted_entities }
+          }
+          if (gr.valid === false) {
+            if (gr.intent === 'cancel') {
+              finalReply = gr.corrected_reply || `Baik Kak, tidak apa-apa 😊\nKalau butuh info lagi nanti, silakan chat kembali ya!`
+              setSimIsComplete(true)
+            } else if (gr.intent === 'admin_handoff') {
+              finalReply = `Baik Kak, percakapan ini akan dilanjutkan langsung oleh tim Admin kami. Mohon ditunggu ya! 🙏`
+              setSimIsComplete(true)
+            } else if (gr.corrected_reply) {
+              finalReply = gr.corrected_reply
+            }
+          }
         }
+      } catch (grErr) {
+        console.warn('[sandbox] Guardrail API call fallback:', grErr)
       }
 
+      setSimLeadValues(currentLeadData)
+      if (result.leadData?.is_complete) {
+        setSimIsComplete(true)
+      }
+
+      if (finalReply) {
+        setSimHistory(prev => [...prev, { role: 'assistant', content: finalReply }])
+      }
+    } catch (err) {
+      console.error('[sandbox] Error handling chat simulation:', err)
+    } finally {
       setSimIsTyping(false)
-    }, 700)
+    }
   }
 
   // Reset Sandbox Chat
@@ -274,6 +375,8 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
     setSimInput('')
     setSimLeadValues({})
     setSimIsComplete(false)
+    setSimTriggerActivated(false)
+    setSimTriggerFailed(false)
   }
 
   // Open modal for Adding new field
@@ -580,6 +683,86 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
         </div>
       </div>
 
+      {/* Trigger Keyword / Source Link Filter (Hanya Balas Chat Tertentu) */}
+      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-semibold text-white text-sm flex items-center gap-2">
+              <span>🎯 Filter Link / Kata Kunci Pemicu (Bio Link / Ads Filter)</span>
+            </h2>
+            <p className="text-zinc-400 text-xs mt-0.5 leading-relaxed">
+              Bot hanya akan otomatis membalas jika pesan pertama pelanggan <strong>memuat link atau kata kunci tertentu</strong> (misalnya pesan bawaan dari bio Instagram/TikTok seperti <code className="text-emerald-400 bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-500/20">bioqu.id/sebelasdecor</code>). Chat lain dari teman, vendor, atau pelanggan lama tetap masuk ke Live Inbox tanpa auto-reply bot.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTriggerFilterEnabled(!triggerFilterEnabled)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              triggerFilterEnabled ? 'bg-emerald-500' : 'bg-zinc-700'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                triggerFilterEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {triggerFilterEnabled && (
+          <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              <label className="block text-xs font-semibold text-zinc-300">
+                Kata Kunci / Link Pemicu:
+              </label>
+              <span className="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-medium inline-flex items-center gap-1 w-fit">
+                <span>💡</span> Pisahkan dengan tanda koma ( <strong className="text-emerald-300 font-bold">,</strong> ) atau baris baru (Enter)
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              value={triggerKeywords}
+              onChange={(e) => setTriggerKeywords(e.target.value)}
+              placeholder="Contoh: bioqu.id/sebelasdecor, https://bioqu.id/sebelasdecor, info pricelist, halo admin"
+              className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-3 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 font-mono"
+            />
+            {triggerKeywords.trim() && (
+              <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-zinc-950/60 border border-zinc-800">
+                <span className="text-[11px] text-zinc-400 font-medium mr-1">
+                  🎯 Keyword Terdeteksi ({triggerKeywords.split(/[\n,;]+/).map((k) => k.trim()).filter(Boolean).length}):
+                </span>
+                {triggerKeywords
+                  .split(/[\n,;]+/)
+                  .map((k) => k.trim())
+                  .filter(Boolean)
+                  .map((kw, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono shadow-xs"
+                    >
+                      <span className="text-[10px]">✓</span> {kw}
+                    </span>
+                  ))}
+              </div>
+            )}
+            <div className="bg-emerald-950/20 border border-emerald-500/20 rounded-xl p-3 text-[11px] text-zinc-400 space-y-1.5">
+              <p className="text-emerald-400 font-semibold flex items-center gap-1.5">
+                <span>💡</span> Cara Kerja Filter Pemicu:
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-zinc-400 pl-1">
+                <li>
+                  <strong className="text-zinc-200">Dukungan Banyak Kata Kunci:</strong> Anda dapat memasukkan beberapa kata kunci atau tautan sekaligus dengan memisahkannya menggunakan tanda koma (<code className="text-emerald-300 font-bold bg-emerald-950/80 px-1 py-0.2 rounded border border-emerald-500/30">,</code>) atau baris baru (Enter). Bot akan aktif jika pesan pertama memuat <strong>salah satu</strong> kata kunci tersebut.
+                </li>
+                <li>Pencocokan bersifat fleksibel (<em>substring match</em>), mengabaikan huruf besar/kecil dan parameter link tambahan (seperti <code className="text-zinc-300">?utm_source=ig</code>).</li>
+                <li>Pesan pertama yang memuat salah satu kata kunci di atas akan langsung mengaktifkan sesi lead bot.</li>
+                <li>Setelah terpicu, percakapan balasan berikutnya dari pelanggan tersebut tetap dijawab bot hingga data form lengkap.</li>
+                <li>Pesan biasa tanpa kata kunci di atas tidak akan dibalas oleh bot, sehingga staf/admin dapat membalas chat secara manual di Live Inbox atau WhatsApp HP.</li>
+              </ul>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Bot Mode Toggle */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
         <div>
@@ -873,7 +1056,9 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {Object.values(TEMPLATES).map(t => {
+          {Object.values(TEMPLATES)
+            .filter((t) => t.key === 'wedding_decor')
+            .map((t) => {
             const isSelected = preset === t.key
             return (
               <button
@@ -1095,9 +1280,28 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
                       {customerName || 'Bisnis Anda'}
                       <span className="text-[10px] text-emerald-400">✓</span>
                     </div>
-                    <div className="text-[10px] text-emerald-400 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
-                      Bot Active (Live Sandbox)
+                    <div className="text-[10px] text-emerald-400 flex items-center gap-1.5 flex-wrap">
+                      <span className="flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+                        Bot Active (Live Sandbox)
+                      </span>
+                      {triggerFilterEnabled && triggerKeywords.trim() && (
+                        <span
+                          className={`text-[9px] font-semibold px-2 py-0.5 rounded-full border ${
+                            simTriggerActivated
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              : simTriggerFailed
+                                ? 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                                : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          }`}
+                        >
+                          {simTriggerActivated
+                            ? '🎯 Pemicu Aktif'
+                            : simTriggerFailed
+                              ? '👤 Dialihkan ke Admin CS'
+                              : '⏳ Menunggu Keyword di Pesan Pertama'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1147,6 +1351,28 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
                 ) : (
                   simHistory.map((item, idx) => {
                     const isCustomerUser = item.role === 'user'
+                    const isSystemSimNotice = item.content.startsWith('🔇')
+
+                    if (isSystemSimNotice) {
+                      return (
+                        <div key={idx} className="my-2 flex justify-center px-2">
+                          <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 text-xs max-w-[95%] text-left shadow-lg">
+                            <div className="text-amber-400 font-bold flex items-center gap-1.5 text-[11px] mb-1">
+                              <span>🔇</span>
+                              <span>Info Simulator: Bot Diam / Hening (Filter Pemicu Aktif)</span>
+                            </div>
+                            <div className="text-zinc-300 text-[11px] leading-relaxed">
+                              {renderWhatsAppText(item.content.replace(/^🔇\s*(_\[.*?\]_:)?\s*/, ''))}
+                            </div>
+                            <div className="mt-2 pt-1.5 border-t border-amber-500/20 text-[10px] text-emerald-400 font-medium flex items-center gap-1">
+                              <span>🛡️</span>
+                              <span>Di WhatsApp asli: <strong>Pelanggan TIDAK menerima pesan apa pun</strong> (chat masuk ke Live Inbox).</span>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }
+
                     return (
                       <div
                         key={idx}

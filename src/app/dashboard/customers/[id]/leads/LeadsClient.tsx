@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import ConfirmModal from '@/components/ConfirmModal'
+import ExportLeadsModal from '@/components/ExportLeadsModal'
 import { useToast } from '@/components/Toast'
 
 interface Lead {
@@ -38,6 +39,7 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [customerName, setCustomerName] = useState('')
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false)
 
   const fetchLeads = useCallback(async () => {
     try {
@@ -101,39 +103,6 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
     }
   }
 
-  const handleExportCSV = () => {
-    if (leads.length === 0) return
-    toast.info(`Mengeksport ${leads.length} data lead ke file CSV...`)
-
-    // Extract all unique data keys
-    const customKeys = new Set<string>()
-    leads.forEach(l => {
-      Object.keys(l.data || {}).forEach(k => customKeys.add(k))
-    })
-    const customKeysArr = Array.from(customKeys)
-
-    const headers = ['ID', 'Nama', 'No. WhatsApp', 'Paket', 'Status', 'Sumber', 'Tanggal Dibuat', ...customKeysArr]
-    const rows = leads.map(l => [
-      l.id,
-      `"${(l.data?.name || l.contact_name || '').replace(/"/g, '""')}"`,
-      `"${l.contact_phone}"`,
-      `"${(l.package || '').replace(/"/g, '""')}"`,
-      l.status,
-      l.source || 'whatsapp_bot',
-      new Date(l.created_at).toLocaleString('id-ID'),
-      ...customKeysArr.map(k => `"${(l.data?.[k] || '').replace(/"/g, '""')}"`)
-    ])
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n')
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `leads_${customerName || id}_${new Date().toISOString().slice(0,10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  }
-
   const filtered = leads.filter(l => {
     const matchesStatus = statusFilter ? l.status === statusFilter : true
     const name = (l.data?.name || l.contact_name || '').toLowerCase()
@@ -142,6 +111,14 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
     const matchesSearch = name.includes(query) || phone.includes(query)
     return matchesStatus && matchesSearch
   })
+
+  const handleOpenExportModal = () => {
+    if (leads.length === 0) {
+      toast.warning('Belum ada data lead untuk diekspor')
+      return
+    }
+    setIsExportModalOpen(true)
+  }
 
   const stats = {
     total: leads.length,
@@ -166,10 +143,12 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
 
         {leads.length > 0 && (
           <button
-            onClick={handleExportCSV}
-            className="bg-zinc-800 hover:bg-zinc-700 text-white text-sm px-4 py-2.5 rounded-xl border border-zinc-700 transition flex items-center gap-2 shrink-0 self-start sm:self-auto"
+            onClick={handleOpenExportModal}
+            className="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition flex items-center gap-2 shrink-0 self-start sm:self-auto shadow-md shadow-emerald-950/20"
+            title="Buka panel ekspor data leads (Excel / CSV dengan rentang tanggal)"
           >
-            📥 Export CSV
+            <span>📥</span>
+            <span>Ekspor Leads {statusFilter || searchQuery ? `(${filtered.length})` : ''}</span>
           </button>
         )}
       </div>
@@ -294,11 +273,15 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
               {expandedId === lead.id && (
                 <div className="px-5 pb-4 border-t border-zinc-800 bg-zinc-950/40">
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mt-3">
-                    {Object.entries(lead.data || {}).map(([k, v]) => (
-                      <div key={k} className="bg-zinc-800/60 border border-zinc-800 rounded-xl px-3.5 py-2.5">
-                        <div className="text-xs text-zinc-500 capitalize">{k.replace(/_/g, ' ')}</div>
-                        <div className="text-sm font-medium text-zinc-200 mt-0.5">{v || '-'}</div>
-                      </div>
+                    {Object.entries(lead.data || {})
+                      .filter(([k]) => !k.startsWith('_') && !['bot_disabled', 'admin_takeover', 'pre_bot_contact'].includes(k))
+                      .map(([k, v]) => (
+                        <div key={k} className="bg-zinc-800/60 border border-zinc-800 rounded-xl px-3.5 py-2.5">
+                          <div className="text-xs text-zinc-500 capitalize">{k.replace(/_/g, ' ')}</div>
+                          <div className="text-sm font-medium text-zinc-200 mt-0.5">
+                            {typeof v === 'object' ? JSON.stringify(v) : (String(v ?? '-') || '-')}
+                          </div>
+                        </div>
                     ))}
                   </div>
                   <div className="flex items-center gap-3 mt-4 text-xs text-zinc-500 flex-wrap">
@@ -326,6 +309,16 @@ export default function LeadsClient({ customerId }: { customerId: string }) {
         loading={deleteLoading}
         onConfirm={confirmDeleteLead}
         onCancel={() => setDeleteLeadId(null)}
+      />
+
+      {/* Export Leads Modal */}
+      <ExportLeadsModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        leads={leads}
+        customerName={customerName}
+        initialStatus={statusFilter}
+        initialSearch={searchQuery}
       />
     </div>
   )

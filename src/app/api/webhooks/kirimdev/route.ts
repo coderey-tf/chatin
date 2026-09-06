@@ -408,6 +408,16 @@ async function processInboundMessage(
     `[webhook] Inbound logged: customer=${customerId} contact=${inbound.from} msg="${inbound.body.substring(0, 60)}"`,
   );
 
+  // ── Check Coexistence Self-Message (Admin mengetik dari HP sendiri) ──
+  const bizPhone = (custRow?.phone_number || "").replace(/[^\d]/g, "").replace(/^0/, "62");
+  const senderPhone = inbound.from.replace(/[^\d]/g, "").replace(/^0/, "62");
+  if (bizPhone && senderPhone && bizPhone === senderPhone) {
+    console.log(
+      `[webhook] 📱 Pesan berasal dari nomor bisnis sendiri (${inbound.from}) via WhatsApp Business HP (Coexistence) — auto-reply diabaikan.`,
+    );
+    return;
+  }
+
   if (!botCfg || !botCfg.enabled) {
     console.log(
       `[webhook] Bot disabled or not configured for customer ${customerId} — no auto-reply`,
@@ -674,16 +684,209 @@ async function processInboundMessage(
     }
   }
 
-  // 3. Run chat engine
-  const result = handleChat(inbound.body, [], existingLead || null, {
+  // ── Trigger Keyword / Source Link Filter (Hanya Balas Chat Tertentu) ──
+  const isTriggerFilterEnabled = configJson?.trigger_filter_enabled === true;
+  const triggerKeywordsRaw = (configJson?.trigger_keywords as string) || "";
+
+  if (isTriggerFilterEnabled && triggerKeywordsRaw.trim()) {
+    const triggerKeywords = triggerKeywordsRaw
+      .split(/[\n,;]+/)
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+
+    const messageBodyLower = inbound.body.toLowerCase();
+    const hasTriggerKeyword = triggerKeywords.some((kw) =>
+      messageBodyLower.includes(kw)
+    );
+
+    // 1. Cek apakah kontak ini sudah memiliki sesi bot aktif yang pernah terpicu di pesan pertama
+    const isOngoingTriggeredSession =
+      existingLead &&
+      existingLead.status === "Inquiry" &&
+      (existingLeadData._trigger_activated === "true" ||
+        existingLeadData.trigger_activated === true);
+
+    if (isOngoingTriggeredSession) {
+      // Sesi bot aktif — lanjutkan proses pengumpulan data lead
+    } else {
+      // 2. Kontak BELUM dalam sesi terpicu. Pemicu HANYA BERLAKU DI PESAN PERTAMA!
+      // Jika kontak ini sudah pernah chat sebelumnya (existingLead ada), atau sudah ditandai gagal pemicu:
+      const isAlreadyManualChat =
+        existingLead &&
+        (existingLeadData._trigger_activated === "false" ||
+          existingLead.status !== "Inquiry");
+
+      const isFirstEverMessage = !existingLead;
+
+      if (!isAlreadyManualChat && isFirstEverMessage && hasTriggerKeyword) {
+        // Pesan PERTAMA dan memuat kata kunci pemicu! Aktifkan bot lead funnel
+        console.log(
+          `[webhook] 🎯 Trigger keyword terdeteksi di PESAN PERTAMA dari ${inbound.from}. Mengaktifkan sesi bot lead!`,
+        );
+        existingLeadData._trigger_activated = "true";
+      } else {
+        // Bukan pesan pertama ATAU pesan pertama tidak memuat kata kunci pemicu.
+        // Kunci kontak ini secara permanen sebagai manual chat (Admin CS).
+        console.log(
+          `[webhook] 🎯 Trigger Filter AKTIF: Kontak ${inbound.from} dialihkan ke Admin CS (pesan awal bukan pemicu). Pesan dicatat di Live Inbox tanpa auto-reply.`,
+        );
+        if (existingLead) {
+          await sb
+            .from("leads")
+            .update({
+              last_inbound_at: new Date().toISOString(),
+              data_json: {
+                ...existingLeadData,
+                _trigger_activated: "false",
+              },
+            })
+            .eq("id", existingLead.id);
+        } else {
+          await upsertLead({
+            customer_id: customerId,
+            contact_phone: inbound.from,
+            contact_name: inbound.waName || undefined,
+            status: "Contacted",
+            data: { _trigger_activated: "false" },
+            source: "whatsapp_inbound",
+            last_inbound_at: new Date().toISOString(),
+          });
+        }
+        return;
+      }
+    }
+  }
+
+  // 3. Fetch recent conversation history (NEW — was always [] before)
+  let history: Array<{ role: string; content: string }> = []
+  try {
+    const { data: recentMsgs } = await sb
+      .from("message_logs")
+      .select("direction, content")
+      .eq("customer_id", customerId)
+      .eq("contact_phone", inbound.from)
+      .order("created_at", { ascending: false })
+      .limit(10)
+
+    if (recentMsgs && recentMsgs.length > 0) {
+      history = recentMsgs
+        .reverse()
+        .slice(-5)
+        .map((m: { direction: string; content: string }) => ({
+          role: m.direction === "inbound" ? "user" : "assistant",
+          content: m.content || "",
+        }))
+        .filter((h) => h.content.trim().length > 0)
+    }
+  } catch {
+    console.log("[webhook] Could not fetch history, using empty")
+  }
+
+  // 4. Run chat engine with real history
+  const result = handleChat(inbound.body, history, existingLead || null, {
     fields,
     templates,
     pricelist_links: pricelistLinks,
     business_name: businessName,
   });
 
-  // 4. Save/update lead
-  const fieldValues = result.leadData.field_values || {};
+  // 5. Guardrail v2 — validate draft before sending
+  let finalReply = result.reply
+  let handoverByGuardrail = false
+  let guardrailEntities: Record<string, string> = {}
+  let guardrailIntent: string | undefined
+
+  if (result.autoReply && result.reply) {
+    try {
+      const baseUrl =
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.KIRIMDEV_APP_URL ||
+        "http://localhost:3000"
+
+      const existingLeadForGuardrail: Record<string, string> = {}
+      const existingJson =
+        typeof existingLead?.data_json === "object" && existingLead.data_json !== null
+          ? (existingLead.data_json as Record<string, unknown>)
+          : {}
+      for (const [k, v] of Object.entries(existingJson)) {
+        if (typeof v === "string" && v) existingLeadForGuardrail[k] = v
+      }
+      const currentLeadForGuardrail: Record<string, string> = {
+        ...existingLeadForGuardrail,
+        ...(result.leadData.field_values as Record<string, string> || {}),
+      }
+
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 20000)
+
+      const guardrailRes = await fetch(`${baseUrl}/api/guardrail`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_message: inbound.body,
+          draft_reply: result.reply,
+          chat_history: history,
+          lead_data: currentLeadForGuardrail,
+          bot_rules: {
+            business_name: businessName,
+            fields: fields.map((f: BotField) => ({
+              key: f.key,
+              label: f.label,
+              type: f.type,
+              required: f.required,
+              keywords: f.keywords,
+            })),
+            pricelist_links: pricelistLinks,
+          },
+        }),
+        signal: controller.signal,
+      })
+
+      clearTimeout(timeout)
+
+      if (guardrailRes.ok) {
+        const gr = await guardrailRes.json()
+
+        if (!gr.valid) {
+          console.log(`[webhook] 🛡️ Guardrail flagged: ${gr.reason} (intent=${gr.intent})`)
+
+          if (gr.corrected_reply === "" && gr.intent === "admin_handoff") {
+            // Admin handoff — don't send bot reply, let human take over
+            handoverByGuardrail = true
+            finalReply = ""
+            console.log("[webhook] 🛡️ Guardrail triggered admin handover — no auto-reply")
+          } else if (gr.corrected_reply) {
+            finalReply = gr.corrected_reply
+          }
+
+          if (gr.extracted_entities) {
+            guardrailEntities = gr.extracted_entities
+          }
+          guardrailIntent = gr.intent
+
+          // Handle cancel intent — mark lead as Completed or similar
+          if (gr.intent === "cancel" && gr.corrected_reply) {
+            // We still send goodbye message
+            finalReply = gr.corrected_reply
+          }
+        }
+      } else {
+        console.warn(`[webhook] Guardrail returned ${guardrailRes.status}, using draft`)
+      }
+    } catch (grError) {
+      console.warn(
+        "[webhook] Guardrail call failed (non-fatal, using draft):",
+        grError instanceof Error ? grError.message : grError,
+      )
+    }
+  }
+
+  // 6. Save/update lead (merged: chat-engine + guardrail entities)
+  const fieldValues: Record<string, string> = {
+    ...(result.leadData.field_values as Record<string, string> || {}),
+    ...guardrailEntities,
+  }
+
   const hasData = Object.keys(fieldValues).some(
     (k) => k !== "_package" && fieldValues[k],
   );
@@ -692,6 +895,9 @@ async function processInboundMessage(
     const dataObj: Record<string, string> = {};
     for (const [k, v] of Object.entries(fieldValues)) {
       if (typeof v === "string" && v) dataObj[k] = v;
+    }
+    if (existingLeadData._trigger_activated === "true" || existingLeadData.trigger_activated === true) {
+      dataObj._trigger_activated = "true";
     }
 
     await upsertLead({
@@ -703,33 +909,47 @@ async function processInboundMessage(
         inbound.waName ||
         undefined,
       package: dataObj["_package"],
-      status: result.leadData.is_complete
-        ? result.handoverToAdmin
-          ? "Contacted"
-          : "Inquiry"
-        : "Inquiry",
+      status:
+        dataObj["_cancelled"] === "true" || guardrailIntent === "cancel"
+          ? "Cancelled"
+          : result.leadData.is_complete
+            ? result.handoverToAdmin || handoverByGuardrail
+              ? "Contacted"
+              : "Inquiry"
+            : "Inquiry",
       data: dataObj,
       source: "whatsapp_bot",
       last_inbound_at: new Date().toISOString(),
     });
+  } else if (existingLead) {
+    await sb
+      .from("leads")
+      .update({ last_inbound_at: new Date().toISOString() })
+      .eq("id", existingLead.id);
   }
 
-  // 5. Auto-reply
-  if (result.autoReply && result.reply && effectivePhoneId) {
+  // 7. Auto-reply (with guardrail-corrected finalReply)
+  if (
+    result.autoReply &&
+    finalReply &&
+    !handoverByGuardrail &&
+    effectivePhoneId
+  ) {
     await sendWhatsAppReply(
       effectivePhoneId,
       inbound.from,
-      result.reply,
+      finalReply,
       customerId,
     );
   }
 
-  // 6. Mark as read (ONLY if bot auto-replied and has NOT handed over to human admin)
+  // 8. Mark as read (ONLY if bot auto-replied and has NOT handed over)
   if (
     inbound.wamid &&
     effectivePhoneId &&
     result.autoReply &&
-    !result.handoverToAdmin
+    !result.handoverToAdmin &&
+    !handoverByGuardrail
   ) {
     try {
       const phone = kirim.phoneNumbers(effectivePhoneId);
@@ -857,8 +1077,8 @@ async function sendWhatsAppReply(
           action: { type: "typing_on" },
         }),
       });
-      // Realistic typing duration (1 second)
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Quick typing duration (250ms)
+      await new Promise((resolve) => setTimeout(resolve, 250));
     } catch {}
 
     // 2. Send text message payload
