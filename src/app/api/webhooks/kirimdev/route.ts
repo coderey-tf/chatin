@@ -383,6 +383,41 @@ async function processInboundMessage(
   phoneNumberId?: string,
 ) {
   const sb = createAdminClient();
+
+  // ── Idempotency Guard: skip duplicate webhook delivery ──
+  // 1a. Exact wamid duplicate (same webhook re-delivered)
+  if (inbound.wamid) {
+    const { data: existingMsg } = await sb
+      .from("message_logs")
+      .select("id")
+      .eq("id", inbound.wamid)
+      .maybeSingle();
+    if (existingMsg) {
+      console.log(
+        `[webhook] ⏭️ Duplicate wamid ${inbound.wamid} from ${inbound.from} — skipping`,
+      );
+      return;
+    }
+  }
+  // 1b. Debounce: same contact + same body within 10s (race condition)
+  const debounceThreshold = new Date(Date.now() - 10_000).toISOString();
+  const { data: recentDuplicate } = await sb
+    .from("message_logs")
+    .select("id")
+    .eq("customer_id", customerId)
+    .eq("contact_phone", inbound.from)
+    .eq("content", inbound.body)
+    .eq("direction", "inbound")
+    .gte("created_at", debounceThreshold)
+    .limit(1)
+    .maybeSingle();
+  if (recentDuplicate) {
+    console.log(
+      `[webhook] ⏭️ Debounce: same message from ${inbound.from} within 10s (${recentDuplicate.id}) — skipping`,
+    );
+    return;
+  }
+
   const botCfg = await getBotConfig(customerId);
   const custRow = await getCustomer(customerId);
   const businessName = custRow?.name || "Bisnis Kami";
