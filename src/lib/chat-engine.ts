@@ -66,9 +66,18 @@ export function buildMissingFields(fields: BotField[], missingKeys: string[]): s
  */
 export function findMatchingPricelistLink(
   fieldValues: Record<string, string>,
-  pricelistLinks: Record<string, string>,
-  fields: BotField[] = [],
+  arg2: Record<string, string> | BotField[] = {},
+  arg3: BotField[] | Record<string, string> = [],
 ): { title: string; url: string } | null {
+  const pricelistLinks: Record<string, string> = Array.isArray(arg2)
+    ? (arg3 as Record<string, string>) || {}
+    : (arg2 as Record<string, string>) || {}
+  const fields: BotField[] = Array.isArray(arg2)
+    ? arg2
+    : Array.isArray(arg3)
+      ? arg3
+      : []
+
   const entries = Object.entries(pricelistLinks).filter(([, url]) => Boolean(url))
   if (entries.length === 0) return null
 
@@ -274,6 +283,52 @@ export function handleChat(
     }
   }
 
+  const lowerMsg = userMessage.toLowerCase().trim()
+
+  // ── 2a. Admin Handover / Human Request Detection ──
+  const isHumanRequest = [
+    /\b(?:bicara|ngomong|chat|hubungi|kontak|telepon|telpon)\s+(?:sama|ke|dengan)?\s*(?:admin|cs|manusia|orang|staf|staff|operator)\b/i,
+    /\b(?:mau|pengen|butuh|minta)\s+(?:ngomong|bicara|chat)?\s*(?:sama|ke|dengan)?\s*(?:admin|cs|manusia|orang asli|staff|staf|operator)\b/i,
+    /\b(?:panggilkan|sambungkan|alihkan)\s+(?:ke\s+)?(?:admin|cs|manusia|orang)\b/i,
+    /\b(?:bukan\s+bot|jangan\s+bot|gamau\s+bot|ga\s+mau\s+bot|bosen\s+bot|ini\s+bot\s+ya)\b/i,
+    /\b(?:admin|cs)\s+(?:asli|manusia)\b/i,
+    /\b(?:orang|manusia)\s+asli\b/i,
+  ].some((pattern) => pattern.test(lowerMsg))
+
+  if (isHumanRequest) {
+    const rawName = existingData['name'] || existingData['contact_name'] || ''
+    const firstName = rawName ? rawName.trim().split(/\s+/)[0] : ''
+    const greetingTarget = firstName ? `Kak ${firstName}` : 'Kak'
+    return {
+      reply: `Baik ${greetingTarget}, pesan Kakak sudah kami teruskan ke tim Admin CS kami. 💬\nMohon ditunggu sebentar ya, admin manusia kami akan segera melanjutkan percakapan ini secara langsung. Terima kasih! 🙏😊`,
+      leadSaved: true,
+      leadData: { field_values: existingData, is_complete: true, missing_fields: [] },
+      autoReply: true,
+      handoverToAdmin: true,
+    }
+  }
+
+  // ── 2b. Cancel / Stop Intent Detection ──
+  const isCancelRequest = [
+    /\b(?:gak|ga|nggak|ngak|tidak)\s*jadi\b/i,
+    /\b(?:batal|batalkan|cancel)\b/i,
+    /\b(?:stop|berhenti|cukup|selesai)\b/i,
+    /\b(?:udah|sudah)\s*(?:dapet|dapat|ada|nemu)\s*(?:vendor|dekor|tempat|lain)\b/i,
+  ].some((pattern) => pattern.test(lowerMsg))
+
+  if (isCancelRequest) {
+    const rawName = existingData['name'] || existingData['contact_name'] || ''
+    const firstName = rawName ? rawName.trim().split(/\s+/)[0] : ''
+    const greetingTarget = firstName ? `Kak ${firstName}` : 'Kak'
+    return {
+      reply: `Baik ${greetingTarget}, tidak apa-apa. Terima kasih banyak sudah menghubungi ${business_name}. Semoga lancar selalu untuk segala urusannya ya Kak! 🙏✨\n\nJika di lain waktu membutuhkan informasi atau konsultasi dekorasi lagi, pintu kami selalu terbuka untuk Kakak. 😊`,
+      leadSaved: true,
+      leadData: { field_values: { ...existingData, _cancelled: 'true' }, is_complete: true, missing_fields: [] },
+      autoReply: true,
+      handoverToAdmin: true,
+    }
+  }
+
   // ── 3. Greeting only → send full form ──
   if (isGreeting(userMessage, fields) && history.length <= 1 && Object.keys(existingData).length === 0) {
     const fieldForms = buildFieldForms(fields)
@@ -337,8 +392,11 @@ export function handleChat(
     const baseTemplate = templates.followup || templates.greeting || ''
     replyText = baseTemplate
       .replace(/Terima kasih infonya Kak!/i, `Terima kasih infonya ${nameGreeting}!`)
+      .replace(/Baik\s+Kak\s*\{\{\s*name\s*\}\}/gi, firstName ? `Baik Kak ${firstName}` : 'Baik Kak')
+      .replace(/Halo\s+Kak\s*\{\{\s*name\s*\}\}/gi, firstName ? `Halo Kak ${firstName}` : 'Halo Kak')
+      .replace(/Kak\s*\{\{\s*name\s*\}\}/gi, firstName ? `Kak ${firstName}` : 'Kak')
       .replace(/\{\{\s*business_name\s*\}\}/g, business_name)
-      .replace(/\{\{\s*name\s*\}\}/g, nameGreeting)
+      .replace(/\{\{\s*name\s*\}\}/g, firstName || 'Kak')
       .replace(/\{\{\s*missing_fields\s*\}\}/g, missingText)
       .replace(/\{\{\s*field_forms\s*\}\}/g, fieldForms)
   }

@@ -2,6 +2,8 @@ import { listCustomers } from '@/lib/db'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 
+import { ImpersonateButton } from '@/components/ImpersonateButton'
+
 export default async function CustomersPage({
   searchParams,
 }: {
@@ -108,15 +110,17 @@ export default async function CustomersPage({
       ) : (
         <div className="grid gap-4">
           {filteredCustomers.map((customer) => (
-            <Link
+            <div
               key={customer.id}
-              href={`/dashboard/customers/${customer.id}`}
-              className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 hover:bg-zinc-800/60 transition"
+              className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 hover:bg-zinc-800/60 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
-              <div className="flex items-center justify-between">
+              <Link
+                href={`/dashboard/customers/${customer.id}`}
+                className="flex-1 block group"
+              >
                 <div>
                   <div className="flex items-center gap-3 mb-2">
-                    <h3 className="font-semibold text-lg text-white">{customer.name}</h3>
+                    <h3 className="font-semibold text-lg text-white group-hover:text-emerald-400 transition">{customer.name}</h3>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
                       customer.status === 'active' ? 'bg-green-500/20 text-green-400 border border-green-500/30' :
                       customer.status === 'pending' ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' :
@@ -134,12 +138,21 @@ export default async function CustomersPage({
                     </div>
                   )}
                 </div>
+              </Link>
+
+              <div className="flex items-center gap-3 shrink-0">
+                {isSuperAdmin && (
+                  <ImpersonateButton
+                    customerId={customer.id}
+                    customerName={customer.name}
+                  />
+                )}
                 <div className="text-right text-sm text-zinc-500">
                   <div>{new Date(customer.created_at).toLocaleDateString('id-ID')}</div>
                   <div className="text-xs mt-1">{customer.phone_number_id ? '🟢 Connected' : '⏳ Not connected'}</div>
                 </div>
               </div>
-            </Link>
+            </div>
           ))}
         </div>
       )}

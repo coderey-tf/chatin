@@ -6,6 +6,8 @@ import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/components/Toast";
 
+import { createClient } from "@/lib/supabase/client";
+
 interface CustomerDetail {
   id: string;
   name: string;
@@ -40,6 +42,8 @@ export default function CustomerDetailClient({
   const id = customerId;
   const router = useRouter();
   const toast = useToast();
+  const supabase = createClient();
+
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [links, setLinks] = useState<SetupLink[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +51,12 @@ export default function CustomerDetailClient({
   const [generatingLink, setGeneratingLink] = useState(false);
   const [lastSetupUrl, setLastSetupUrl] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // User auth state
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [isGoogleUser, setIsGoogleUser] = useState(false);
+  const [isSuperadmin, setIsSuperadmin] = useState(false);
+  const [impersonating, setImpersonating] = useState(false);
 
   // Edit Phone Modal / Form
   const [editingPhone, setEditingPhone] = useState(false);
@@ -63,7 +73,21 @@ export default function CustomerDetailClient({
   useEffect(() => {
     fetchCustomer();
     fetchLinks();
+    fetchCurrentUser();
   }, []);
+
+  const fetchCurrentUser = async () => {
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        setUserEmail(user.email || null);
+        setIsGoogleUser(user.app_metadata?.provider === "google");
+        setIsSuperadmin(user.email === "coderey.wiki@gmail.com");
+      }
+    } catch {}
+  };
 
   const fetchCustomer = async () => {
     try {
@@ -111,10 +135,32 @@ export default function CustomerDetailClient({
       setEditingPhone(false);
       toast.success("Nomor WhatsApp bisnis berhasil diperbarui!");
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : "Failed to update phone number";
+      const errorMsg =
+        err instanceof Error ? err.message : "Failed to update phone number";
       toast.error(errorMsg);
     } finally {
       setUpdatingPhone(false);
+    }
+  };
+
+  const handleImpersonateTenant = async () => {
+    setImpersonating(true);
+    try {
+      const res = await fetch("/api/superadmin/impersonate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customer_id: id }),
+      });
+      if (!res.ok) throw new Error("Gagal mengaktifkan mode pantau");
+      toast.success(`Mode Pantau Aktif: Melihat dashboard ${customer?.name}`);
+      router.push("/dashboard/inbox");
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal mengaktifkan mode pantau",
+      );
+    } finally {
+      setImpersonating(false);
     }
   };
 
@@ -151,7 +197,7 @@ export default function CustomerDetailClient({
       const res = await fetch(`/api/customers/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Failed to archive");
       setConfirmArchiveOpen(false);
-      toast.success(`Customer ${customer?.name || ''} berhasil diarsipkan`);
+      toast.success(`Customer ${customer?.name || ""} berhasil diarsipkan`);
       router.push("/dashboard/customers");
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Failed to archive";
@@ -236,7 +282,25 @@ export default function CustomerDetailClient({
               <span className="font-mono text-zinc-300">{customer.id}</span>
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {isSuperadmin && (
+              <button
+                type="button"
+                onClick={handleImpersonateTenant}
+                disabled={impersonating}
+                className="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-xl hover:bg-amber-500/30 transition font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Bypass masuk dan pantau dashboard customer ini langsung"
+              >
+                <span>👁️</span>
+                <span>{impersonating ? "Memuat..." : "Pantau Dashboard"}</span>
+              </button>
+            )}
+            <Link
+              href="/dashboard/team"
+              className="text-xs bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-xl hover:bg-emerald-500/30 transition font-semibold"
+            >
+              👥 Tim & Akses
+            </Link>
             <Link
               href={`/dashboard/customers/${customer.id}/bot`}
               className="text-xs bg-blue-500/20 text-blue-400 border border-blue-500/30 px-3 py-1.5 rounded-xl hover:bg-blue-500/30 transition font-semibold"
@@ -250,6 +314,55 @@ export default function CustomerDetailClient({
               📊 Leads
             </Link>
           </div>
+        </div>
+      </div>
+
+      {/* Email & Account Management Card */}
+      {/* Informasi Email Akun & Bisnis */}
+      <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+          <h2 className="font-bold text-white text-base flex items-center gap-2">
+            <span>📧</span> Informasi Email Akun
+          </h2>
+          <span className="text-[11px] text-zinc-400">
+            Email login & kontak bisnis
+          </span>
+        </div>
+
+        {/* 1. User Login Email */}
+        <div className="bg-zinc-950/60 p-4 border border-zinc-800/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-zinc-300">
+                Email Akun Login Pengguna
+              </span>
+              {isGoogleUser && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                  Google OAuth 🔵
+                </span>
+              )}
+            </div>
+            <p className="text-xs font-mono text-emerald-400 font-semibold mt-0.5">
+              {userEmail || customer.email || "Belum terdata"}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-1">
+              Email resmi yang terhubung dengan akun Google untuk autentikasi
+              dashboard Chatin.
+            </p>
+          </div>
+        </div>
+
+        {/* 2. Business Contact Email */}
+        <div className="bg-zinc-950/60 p-4 border border-zinc-800/80 rounded-xl space-y-1">
+          <span className="text-xs font-semibold text-zinc-300">
+            Email Kontak Bisnis Resmi
+          </span>
+          <p className="text-xs font-mono text-zinc-300 mt-0.5">
+            {customer.email || userEmail || "Belum ada email bisnis"}
+          </p>
+          <p className="text-[11px] text-zinc-500 mt-0.5">
+            Alamat email resmi untuk keperluan notifikasi operasional & invoice.
+          </p>
         </div>
       </div>
 
@@ -365,7 +478,8 @@ export default function CustomerDetailClient({
                   Setup Links (Embedded Signup)
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Link pendaftaran langsung Meta Embedded Signup untuk mengkoneksikan WABA baru
+                  Link pendaftaran langsung Meta Embedded Signup untuk
+                  mengkoneksikan WABA baru
                 </p>
               </div>
               <button
@@ -505,7 +619,7 @@ export default function CustomerDetailClient({
       <ConfirmModal
         isOpen={confirmArchiveOpen}
         title="Arsipkan Customer Bisnis?"
-        message={`Apakah Anda yakin ingin mengarsipkan customer ${customer?.name || ''}? Status bisnis akan diubah menjadi archived.`}
+        message={`Apakah Anda yakin ingin mengarsipkan customer ${customer?.name || ""}? Status bisnis akan diubah menjadi archived.`}
         confirmText="Arsipkan Customer"
         cancelText="Batal"
         variant="danger"

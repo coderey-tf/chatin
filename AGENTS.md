@@ -8,7 +8,7 @@ Chatin is a **multi-tenant WhatsApp Business API dashboard** that lets you (the 
 
 **Live**: `chatin.coderey.dev`  
 **Stack**: Next.js 16, React 19, TypeScript 5, Tailwind CSS 4, Supabase (PostgreSQL + Auth + Realtime), KirimDev SDK  
-**Deploy**: VPS (PM2, port 3004), nginx reverse proxy  
+**Deploy**: VPS (PM2, port 3004), nginx reverse proxy
 
 ---
 
@@ -53,62 +53,68 @@ Chatin is a **multi-tenant WhatsApp Business API dashboard** that lets you (the 
 Migration file: `supabase/migrations/001_initial_schema.sql` (Auto-managed via Supabase REST API & Service Role client `src/lib/supabase/admin.ts`).
 
 ### profiles
+
 Stores user profile information, auto-created upon signup via PostgreSQL trigger `on_auth_user_created`.
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | UUID PK | References `auth.users(id)` |
-| full_name | TEXT | Display name |
-| avatar_url | TEXT | Profile avatar / Google account picture |
-| role | TEXT | Default `'admin'` |
-| is_onboarded | BOOLEAN | `true`=completed onboarding wizard, `false`=needs onboarding |
-| last_active_at | TIMESTAMPTZ | Updated on activity (used for 60-day cleanup) |
+| Column         | Type        | Notes                                                        |
+| -------------- | ----------- | ------------------------------------------------------------ |
+| id             | UUID PK     | References `auth.users(id)`                                  |
+| full_name      | TEXT        | Display name                                                 |
+| avatar_url     | TEXT        | Profile avatar / Google account picture                      |
+| role           | TEXT        | Default `'admin'`                                            |
+| is_onboarded   | BOOLEAN     | `true`=completed onboarding wizard, `false`=needs onboarding |
+| last_active_at | TIMESTAMPTZ | Updated on activity (used for 60-day cleanup)                |
 
 ### customers
+
 One row per client (tenant). ID comes from KirimDev's customer system.
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | TEXT PK | KirimDev customer ID (e.g. `cus_xxx`) |
-| name | TEXT | Business name |
-| email | TEXT | Business contact email |
-| status | TEXT | `pending`, `active`, `archived` |
-| phone_number_id | TEXT | Meta phone_number_id (from webhook) |
-| phone_number | TEXT | Human-readable phone (e.g. `+628123456789`) |
-| onboarded_at | TIMESTAMPTZ | When they completed Embedded Signup |
+| Column          | Type        | Notes                                       |
+| --------------- | ----------- | ------------------------------------------- |
+| id              | TEXT PK     | KirimDev customer ID (e.g. `cus_xxx`)       |
+| name            | TEXT        | Business name                               |
+| email           | TEXT        | Business contact email                      |
+| status          | TEXT        | `pending`, `active`, `archived`             |
+| phone_number_id | TEXT        | Meta phone_number_id (from webhook)         |
+| phone_number    | TEXT        | Human-readable phone (e.g. `+628123456789`) |
+| onboarded_at    | TIMESTAMPTZ | When they completed Embedded Signup         |
 
 ### bot_configs
+
 One row per customer. Stores the chatbot configuration as **native JSONB** — any industry, any fields.
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | TEXT PK | `bc_xxx` |
-| customer_id | TEXT FK → customers | UNIQUE (one config per customer) |
-| industry_preset | TEXT | `wedding_decor`, `jasa_rental`, `klinik`, `toko_online`, `generic` |
-| enabled | BOOLEAN | `true`=active, `false`=disabled |
-| fields_json | JSONB | `BotField[]` — what data to collect from chats |
-| templates_json | JSONB | `{greeting: "...", followup: "..."}` |
-| pricelist_links_json | JSONB | `{"Wedding Gedung": "https://...", ...}` |
+| Column               | Type                | Notes                                                              |
+| -------------------- | ------------------- | ------------------------------------------------------------------ |
+| id                   | TEXT PK             | `bc_xxx`                                                           |
+| customer_id          | TEXT FK → customers | UNIQUE (one config per customer)                                   |
+| industry_preset      | TEXT                | `wedding_decor`, `jasa_rental`, `klinik`, `toko_online`, `generic` |
+| enabled              | BOOLEAN             | `true`=active, `false`=disabled                                    |
+| fields_json          | JSONB               | `BotField[]` — what data to collect from chats                     |
+| templates_json       | JSONB               | `{greeting: "...", followup: "..."}`                               |
+| pricelist_links_json | JSONB               | `{"Wedding Gedung": "https://...", ...}`                           |
 
 ### leads
+
 One row per contact phone per customer. Partial data saved from first message.
 
-| Column | Type | Notes |
-|--------|------|-------|
-| id | TEXT PK | `lead_xxx` |
-| customer_id | TEXT FK → customers | |
-| contact_phone | TEXT | WhatsApp number (unique per customer) |
-| contact_name | TEXT | Extracted name |
-| package | TEXT | Computed package label (e.g. "Wedding + Gedung") |
-| status | TEXT | `Inquiry`, `Contacted`, `Booked`, `DP Paid`, `Completed`, `Cancelled` |
-| data_json | JSONB | Full field data: `{name, event_date, venue_type, ...}` |
-| source | TEXT | `whatsapp_bot`, `web`, `manual` |
-| last_inbound_at | TIMESTAMPTZ | Timestamp of last customer message (used for 24h window calculation) |
+| Column          | Type                | Notes                                                                 |
+| --------------- | ------------------- | --------------------------------------------------------------------- |
+| id              | TEXT PK             | `lead_xxx`                                                            |
+| customer_id     | TEXT FK → customers |                                                                       |
+| contact_phone   | TEXT                | WhatsApp number (unique per customer)                                 |
+| contact_name    | TEXT                | Extracted name                                                        |
+| package         | TEXT                | Computed package label (e.g. "Wedding + Gedung")                      |
+| status          | TEXT                | `Inquiry`, `Contacted`, `Booked`, `DP Paid`, `Completed`, `Cancelled` |
+| data_json       | JSONB               | Full field data: `{name, event_date, venue_type, ...}`                |
+| source          | TEXT                | `whatsapp_bot`, `web`, `manual`                                       |
+| last_inbound_at | TIMESTAMPTZ         | Timestamp of last customer message (used for 24h window calculation)  |
 
 ### message_logs
+
 Audit trail of all messages sent/received. Subscribed via Supabase Realtime WebSocket for Live Inbox.
 
 ### subscriptions & invoices
+
 Customer SaaS billing & plan tier limits (`starter`, `pro`, `enterprise`).
 
 ---
@@ -116,6 +122,7 @@ Customer SaaS billing & plan tier limits (`starter`, `pro`, `enterprise`).
 ## Authentication & Network Proxying
 
 Chatin uses **Supabase Auth** with full support for:
+
 1. **Google OAuth 2.0**: Single click login/signup via Google.
 2. **Email & Password**: Open registration ([/register](file:///d:/Project%20Website/chatin/src/app/register/page.tsx)) and login ([/login](file:///d:/Project%20Website/chatin/src/app/login/page.tsx)).
 3. **Next.js 16 Proxy / Middleware**: Request proxying and JWT session verification are implemented in [src/proxy.ts](file:///d:/Project%20Website/chatin/src/proxy.ts) and delegated by [middleware.ts](file:///d:/Project%20Website/chatin/middleware.ts).
@@ -127,6 +134,7 @@ Chatin uses **Supabase Auth** with full support for:
 ## Live Conversation Inbox
 
 Available at `/dashboard/inbox`:
+
 - **3-Column KirimDev Inspired Layout**:
   - **Left Column**: Contact list, search filter, status pills (`Semua`, `Terbuka`, `Closed`), and tenant switcher.
   - **Middle Column**: Active chat thread header with badge alignment fix (`✅ Jendela 24j Terbuka`), KirimDev dark green/grey WhatsApp chat bubbles (`#005c4b` / `#202c33`), WhatsApp Markdown parser (`*bold*`, `_italic_`, links), status tick marks (`✓✓`), and multiline reply bar (`Shift+Enter`).
@@ -141,6 +149,7 @@ Available at `/dashboard/inbox`:
 ## Subscription & Billing System
 
 Available at `/dashboard/billing`:
+
 - **Plan Tiers**:
   - `starter`: Rp 75.000 / bulan (1 WABA, 500 Leads)
   - `pro`: Rp 149.000 / bulan (3 WABA, 3.000 Leads, Live Realtime Inbox)
@@ -157,14 +166,14 @@ The chat engine is a **generic, template-driven** system in `src/lib/chat-engine
 
 ```typescript
 interface BotField {
-  key: string      // data key: "name", "event_date", "venue_type"
-  label: string    // display label: "Nama", "Tanggal Acara"
-  emoji: string    // UI emoji: "👤", "📅"
-  type: 'text' | 'date' | 'select' | 'keyword' | 'location'
-  required: boolean
-  keywords?: Record<string, string[]>
-  options?: string[]
-  default_value?: string
+  key: string; // data key: "name", "event_date", "venue_type"
+  label: string; // display label: "Nama", "Tanggal Acara"
+  emoji: string; // UI emoji: "👤", "📅"
+  type: "text" | "date" | "select" | "keyword" | "location";
+  required: boolean;
+  keywords?: Record<string, string[]>;
+  options?: string[];
+  default_value?: string;
 }
 ```
 
@@ -275,11 +284,13 @@ GOOGLE_CLIENT_SECRET=your_google_client_secret_here
 File workflow: `.github/workflows/deploy.yml`
 
 Whenever code is pushed to branch `main`, GitHub Actions automatically:
+
 1. Installs dependencies and runs `pnpm build` check.
 2. SSH into VPS (`/var/www/chatin`).
 3. Fetches latest code, installs production dependencies, builds project, and reloads PM2 process (`pm2 reload chatin --update-env`).
 
 ### Required GitHub Repository Secrets (`Settings -> Secrets & variables -> Actions`):
+
 - `VPS_HOST`: Domain or IP address of your VPS (e.g. `chatin.coderey.dev` or `103.xxx.xxx.xxx`)
 - `VPS_USERNAME`: SSH username (e.g. `root` or `ubuntu`)
 - `VPS_SSH_KEY`: Private SSH Key (`cat ~/.ssh/id_rsa` or private key file content)
@@ -336,6 +347,23 @@ Whenever code is pushed to branch `main`, GitHub Actions automatically:
 
 22. **Native Shortlink Generator & Redirect Engine (`/l/[slug]`)**: Built-in shortlink generator (`/api/shortlinks`) allowing businesses without custom domains to convert long external links (Google Drive, Canva, Dropbox, Notion, etc.) into clean branded shortlinks (`https://chatin.coderey.dev/l/[slug]`). Public route `/l/[slug]` resolves destination URLs directly from Supabase and performs instant HTTP 307 redirects while tracking click metrics.
 
+23. **Team Sharing & Multi-User Access per Business Tenant (`/dashboard/team`)**: Allows business owners to share access to the same WhatsApp number, Live Inbox, leads, and bot settings with multiple employee/staff accounts. Staff members can login using Google OAuth or Email/Password and bypass the onboarding wizard directly into the shared business dashboard. Powered by `public.customer_members` with automatic fallback to `customers.metadata.members` (JSONB) for zero-downtime database resilience.
+
+24. **User Login Email & Business Contact Email Update System (`/api/auth/update-email`)**: Comprehensive email modification allowing users to change their Supabase auth login email (supporting password verification for email-password users and frictionless updates for Google OAuth accounts) with automated synchronization across all customer records and team memberships via `syncUserEmailAcrossPlatform`.
+
+25. **Superadmin Impersonation & Realtime Tenant Monitoring Mode (`/api/superadmin/impersonate`)**: Superadmin (`coderey.wiki@gmail.com`) can seamlessly inspect and troubleshoot any client's dashboard in realtime without asking for credentials. Sets an HTTP-only session cookie (`chatin_impersonate_tenant`) and renders an amber Impersonation Banner with a 1-click exit button across all dashboard views.
+
+26. **Google 1-Click Authentication Simplification**: Streamlined login and registration (`/login`, `/register`) to Google OAuth 1-Click only. Removed legacy manual email/password forms to eliminate forgotten passwords, brute-force vulnerabilities, and friction for invited team members while preserving 100% database schema compatibility.
+
+27. **Trigger Keyword & Source Link Filter (Bio Link / Ads Filter)**: Allows businesses to configure `trigger_filter_enabled` and `trigger_keywords` (e.g. `bioqu.id/sebelasdecor`, `utm_source=ig`) in `/dashboard/bot`. When enabled, the webhook receiver (`/api/webhooks/kirimdev`) ONLY activates the chatbot funnel for inbound messages containing one of the specified trigger links/phrases. Non-matching incoming messages (friends, suppliers, manual orders) are silently logged to the Live Inbox for human reply without bot interference. Once a prospect triggers the funnel, subsequent follow-up form-answering messages from that contact continue seamlessly via persistent `_trigger_activated` session tracking until the lead is completed.
+
+28. **Bulletproof Lead Parser, Dynamic Stop Words & Context-Aware Human/Cancel Handoff**:
+  - Sequential stop-word scanning with automated Indonesian affix/suffix stripping (`-nya`, `-ku`, `-mu`, `-kan`, `-an`, `-i`) preventing false customer names like "Kak Portofolionya", "Kak Aku", "Kak Butuh", or "Kak Brosurnya".
+  - Sentence/greeting boundary anchoring on name capture patterns to avoid matching mid-sentence prepositions (`tertarik dengan...`) or intent statements (`saya butuh...`, `aku minat...`).
+  - 3-word limit guard on freeform line parsing to prevent sentence fragments from being saved as names.
+  - Integrated Human Handover (`mau admin asli`, `bicara dengan CS`, `jangan bot`, etc.) and Cancellation (`gak jadi`, `batal`, `cancel`, `udah dapat vendor`, etc.) detection in the core rule-based chat engine, ensuring immediate polite responses, zero loop traps, and instant handover to human CS.
+  - Polymorphic argument support in `findMatchingPricelistLink` eliminating parameter order errors.
+
 ---
 
 ## Webhook Handling (v2.3.1 — Critical Detail)
@@ -345,6 +373,7 @@ Whenever code is pushed to branch `main`, GitHub Actions automatically:
 ### Real Payload Format (from production logs)
 
 **Headers** (source of truth for event type):
+
 ```
 x-kirim-event: message.received
 x-kirim-event-id: wamid.HBgNNjI4NTE1NjI2Njg3MRUCABIYFjNFQjA1MzYwM0EwQkQ3QjczQjQ5MTMA
@@ -354,20 +383,33 @@ user-agent: Kirim-Webhook/1.0
 ```
 
 **Body** (Meta Cloud API entry format):
+
 ```json
 {
-  "entry": [{
-    "id": "2259525001457664",
-    "changes": [{
-      "field": "messages",
-      "value": {
-        "contacts": [{"wa_id": "6285156266871", "profile": {"name": "Reynaldi"}}],
-        "messages": [{"id": "wamid...", "from": "6285156266871", "text": {"body": "tess"}}],
-        "metadata": {"phone_number_id": "1265311166666629"}
-      }
-    }]
-  }],
-  "kirim": {"delivery_id": "wbd_..."}
+  "entry": [
+    {
+      "id": "2259525001457664",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "contacts": [
+              { "wa_id": "6285156266871", "profile": { "name": "Reynaldi" } }
+            ],
+            "messages": [
+              {
+                "id": "wamid...",
+                "from": "6285156266871",
+                "text": { "body": "tess" }
+              }
+            ],
+            "metadata": { "phone_number_id": "1265311166666629" }
+          }
+        }
+      ]
+    }
+  ],
+  "kirim": { "delivery_id": "wbd_..." }
 }
 ```
 
@@ -392,40 +434,49 @@ Webhook POST → parseHeader(x-kirim-event) + parseBody(entry[0].changes[0])
 
 ### Known Pitfalls (Fixed in v2.3.1)
 
-| Issue | Fix |
-|-------|-----|
-| All webhook_events had type: "unknown" | Read x-kirim-event header in parseWebhookPayload(rawBody, headerEventType) |
-| RangeError: Input buffers must have same byte length | HMAC wrapped in try/catch, non-fatal |
-| payload: {} empty in webhook_events | Store full entry body as payload |
-| Live Inbox not showing | Ensure Supabase Realtime enabled for message_logs table |
+| Issue                                                | Fix                                                                        |
+| ---------------------------------------------------- | -------------------------------------------------------------------------- |
+| All webhook_events had type: "unknown"               | Read x-kirim-event header in parseWebhookPayload(rawBody, headerEventType) |
+| RangeError: Input buffers must have same byte length | HMAC wrapped in try/catch, non-fatal                                       |
+| payload: {} empty in webhook_events                  | Store full entry body as payload                                           |
+| Live Inbox not showing                               | Ensure Supabase Realtime enabled for message_logs table                    |
+
 ## Webhook Status Updates + Test Mode (v2.4.0)
 
 ### Status Updates (Auto-processing from Meta)
 
 Meta sends status updates (sent, delivered, read, failed) as separate events with:
+
 ```json
 {
-  "entry": [{
-    "changes": [{
-      "field": "messages",
-      "value": {
-        "statuses": [{"id": "wamid...", "status": "delivered"}]
-      }
-    }]
-  }]
+  "entry": [
+    {
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "statuses": [{ "id": "wamid...", "status": "delivered" }]
+          }
+        }
+      ]
+    }
+  ]
 }
 ```
+
 The webhook automatically updates message_logs.status for matching id or wamid.
 
 ### Live Test Mode (Whitelist)
 
 Each customer's bot_configs.config_json supports:
+
 ```json
 {
   "test_mode_enabled": true,
   "test_phone_numbers": "+628123456789, 0851-5626-6871"
 }
 ```
+
 - When test_mode_enabled true, bot ONLY responds to whitelisted numbers
 - All other inbound ignored (logged as "ignoring non-tester inbound")
 - Phone numbers normalized to 62 prefix, matched via suffix
@@ -433,18 +484,36 @@ Each customer's bot_configs.config_json supports:
 
 ### Dashboard UI Components
 
-| Component | File | Purpose |
-|-----------|------|---------|
-| ConfirmModal | src/components/ConfirmModal.tsx | Reusable dark-mode confirmation dialog |
-| Toast | src/components/Toast.tsx | Sonner toast notification provider |
-| CustomerDetailClient | src/app/dashboard/customers/[id]/CustomerDetailClient.tsx | Client-side customer detail view |
-| BotSettingsClient | src/app/dashboard/customers/[id]/bot/BotSettingsClient.tsx | Client-side bot config editor |
-| LeadsClient | src/app/dashboard/customers/[id]/leads/LeadsClient.tsx | Client-side leads management |
-| Profile | src/app/dashboard/profile/page.tsx | User profile page |
+| Component            | File                                                       | Purpose                                |
+| -------------------- | ---------------------------------------------------------- | -------------------------------------- |
+| ConfirmModal         | src/components/ConfirmModal.tsx                            | Reusable dark-mode confirmation dialog |
+| Toast                | src/components/Toast.tsx                                   | Sonner toast notification provider     |
+| CustomerDetailClient | src/app/dashboard/customers/[id]/CustomerDetailClient.tsx  | Client-side customer detail view       |
+| BotSettingsClient    | src/app/dashboard/customers/[id]/bot/BotSettingsClient.tsx | Client-side bot config editor          |
+| LeadsClient          | src/app/dashboard/customers/[id]/leads/LeadsClient.tsx     | Client-side leads management           |
+| Profile              | src/app/dashboard/profile/page.tsx                         | User profile page                      |
 
 ### Live Inbox (3-Column KirimDev-Inspired Layout)
 
 Redesigned with:
+
 - Left: Contact list + status pills (Semua/Terbuka/Closed) + search
 - Middle: Chat thread with WhatsApp-style bubbles (#005c4b/#202c33), markdown parser, multiline Shift/Enter reply
 - Right: Lead detail sidebar (customer profile card + captured form fields in real-time)
+
+### Upgraded Admin-Friendly Leads Export System (Excel .xlsx & CSV)
+
+- **Native Excel (.xlsx) with Auto-Fitted Column Widths**: Powered by `exceljs` in `src/lib/export-leads.ts`. Automatically measures content length and adjusts column widths dynamically with padding, completely eliminating truncated text and Excel's `#########` date clipping.
+- **WhatsApp Emerald Header Styling**: Excel header is styled with WhatsApp brand dark emerald green (`#005C4B`), bold white text (`#FFFFFF`), Segoe UI 11pt, vertical center alignment, and thin borders. Data rows feature subtle zebra striping (`#FFFFFF` / `#F8FAFC`).
+- **Human-Friendly Indonesian Source & Status**: Maps technical sources (`whatsapp_inbound` → `Pesan WhatsApp Masuk`, `whatsapp_bot` → `Chatbot WhatsApp`, `web` → `Formulir Website`, `manual` → `Input Manual Admin`) and statuses (`Inquiry (Prospek Baru)`, `Booked (Terkonfirmasi)`, etc.).
+- **Interactive Export Modal with Date Range Filter (`ExportLeadsModal.tsx`)**: Clicking "Ekspor Leads" opens a modal allowing admins to filter by initial chat date (`created_at`) with quick presets (`Hari Ini`, `7 Hari Terakhir`, `30 Hari Terakhir`, `Bulan Ini`, `Kustom`), select status filter, choose format (`.xlsx` or `.csv`), and inspect live matched row counts before downloading.
+- **Excel Scientific Notation Prevention & Clickable Links**: Phone numbers are formatted as text cells (and `="+"` in CSV) preventing `6.28E+10`, with clickable `https://wa.me/...` hyperlinks.
+- **Internal Keys Filtered**: Stripped internal tracking keys (`_package`, `_trigger_activated`, `admin_replied_at`, `bot_disabled`, etc.) from both export files and expanded UI cards.
+
+### Audit Log Messages with Pagination, Filter, and Search (`/dashboard/messages`)
+
+- **Server-Side Pagination & Scoped API (`/api/messages`)**: Upgraded `GET /api/messages` to support `page`, `limit` (10/20/50/100), `search` (phone, content, wamid), `status` (`received`, `sent`, `delivered`, `read`, `pending`, `failed`), `direction` (`inbound`, `outbound`), and `start_date` / `end_date` date range filtering with exact row counts and full pagination metadata.
+- **Interactive Client Dashboard (`MessagesClient.tsx`)**: Responsive, debounced real-time search, interactive filter pills, date pickers with reset button, page window buttons (`1`, `2`, `3` ...), and rows-per-page selector.
+- **Message Detail Inspection Modal**: Clicking any row or `Detail` button displays full unclipped message text, WAMID, delivery status, timestamp in WIB, and comprehensive error trace for failed messages with 1-click copy helpers.
+
+

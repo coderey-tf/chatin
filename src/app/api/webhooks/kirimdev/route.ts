@@ -408,6 +408,16 @@ async function processInboundMessage(
     `[webhook] Inbound logged: customer=${customerId} contact=${inbound.from} msg="${inbound.body.substring(0, 60)}"`,
   );
 
+  // ── Check Coexistence Self-Message (Admin mengetik dari HP sendiri) ──
+  const bizPhone = (custRow?.phone_number || "").replace(/[^\d]/g, "").replace(/^0/, "62");
+  const senderPhone = inbound.from.replace(/[^\d]/g, "").replace(/^0/, "62");
+  if (bizPhone && senderPhone && bizPhone === senderPhone) {
+    console.log(
+      `[webhook] 📱 Pesan berasal dari nomor bisnis sendiri (${inbound.from}) via WhatsApp Business HP (Coexistence) — auto-reply diabaikan.`,
+    );
+    return;
+  }
+
   if (!botCfg || !botCfg.enabled) {
     console.log(
       `[webhook] Bot disabled or not configured for customer ${customerId} — no auto-reply`,
@@ -673,6 +683,80 @@ async function processInboundMessage(
       return;
     }
   }
+
+  // ── Trigger Keyword / Source Link Filter (Hanya Balas Chat Tertentu) ──
+  const isTriggerFilterEnabled = configJson?.trigger_filter_enabled === true;
+  const triggerKeywordsRaw = (configJson?.trigger_keywords as string) || "";
+
+  if (isTriggerFilterEnabled && triggerKeywordsRaw.trim()) {
+    const triggerKeywords = triggerKeywordsRaw
+      .split(/[\n,;]+/)
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+
+    const messageBodyLower = inbound.body.toLowerCase();
+    const hasTriggerKeyword = triggerKeywords.some((kw) =>
+      messageBodyLower.includes(kw)
+    );
+
+    // 1. Cek apakah kontak ini sudah memiliki sesi bot aktif yang pernah terpicu di pesan pertama
+    const isOngoingTriggeredSession =
+      existingLead &&
+      existingLead.status === "Inquiry" &&
+      (existingLeadData._trigger_activated === "true" ||
+        existingLeadData.trigger_activated === true);
+
+    if (isOngoingTriggeredSession) {
+      // Sesi bot aktif — lanjutkan proses pengumpulan data lead
+    } else {
+      // 2. Kontak BELUM dalam sesi terpicu. Pemicu HANYA BERLAKU DI PESAN PERTAMA!
+      // Jika kontak ini sudah pernah chat sebelumnya (existingLead ada), atau sudah ditandai gagal pemicu:
+      const isAlreadyManualChat =
+        existingLead &&
+        (existingLeadData._trigger_activated === "false" ||
+          existingLead.status !== "Inquiry");
+
+      const isFirstEverMessage = !existingLead;
+
+      if (!isAlreadyManualChat && isFirstEverMessage && hasTriggerKeyword) {
+        // Pesan PERTAMA dan memuat kata kunci pemicu! Aktifkan bot lead funnel
+        console.log(
+          `[webhook] 🎯 Trigger keyword terdeteksi di PESAN PERTAMA dari ${inbound.from}. Mengaktifkan sesi bot lead!`,
+        );
+        existingLeadData._trigger_activated = "true";
+      } else {
+        // Bukan pesan pertama ATAU pesan pertama tidak memuat kata kunci pemicu.
+        // Kunci kontak ini secara permanen sebagai manual chat (Admin CS).
+        console.log(
+          `[webhook] 🎯 Trigger Filter AKTIF: Kontak ${inbound.from} dialihkan ke Admin CS (pesan awal bukan pemicu). Pesan dicatat di Live Inbox tanpa auto-reply.`,
+        );
+        if (existingLead) {
+          await sb
+            .from("leads")
+            .update({
+              last_inbound_at: new Date().toISOString(),
+              data_json: {
+                ...existingLeadData,
+                _trigger_activated: "false",
+              },
+            })
+            .eq("id", existingLead.id);
+        } else {
+          await upsertLead({
+            customer_id: customerId,
+            contact_phone: inbound.from,
+            contact_name: inbound.waName || undefined,
+            status: "Contacted",
+            data: { _trigger_activated: "false" },
+            source: "whatsapp_inbound",
+            last_inbound_at: new Date().toISOString(),
+          });
+        }
+        return;
+      }
+    }
+  }
+
   // 3. Fetch recent conversation history (NEW — was always [] before)
   let history: Array<{ role: string; content: string }> = []
   try {
@@ -733,7 +817,7 @@ async function processInboundMessage(
       }
 
       const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 4000)
+      const timeout = setTimeout(() => controller.abort(), 20000)
 
       const guardrailRes = await fetch(`${baseUrl}/api/guardrail`, {
         method: "POST",
@@ -812,6 +896,9 @@ async function processInboundMessage(
     for (const [k, v] of Object.entries(fieldValues)) {
       if (typeof v === "string" && v) dataObj[k] = v;
     }
+    if (existingLeadData._trigger_activated === "true" || existingLeadData.trigger_activated === true) {
+      dataObj._trigger_activated = "true";
+    }
 
     await upsertLead({
       customer_id: customerId,
@@ -822,17 +909,23 @@ async function processInboundMessage(
         inbound.waName ||
         undefined,
       package: dataObj["_package"],
-      status: result.leadData.is_complete
-        ? result.handoverToAdmin || handoverByGuardrail
-          ? "Contacted"
-          : "Inquiry"
-        : guardrailIntent === "cancel"
+      status:
+        dataObj["_cancelled"] === "true" || guardrailIntent === "cancel"
           ? "Cancelled"
-          : "Inquiry",
+          : result.leadData.is_complete
+            ? result.handoverToAdmin || handoverByGuardrail
+              ? "Contacted"
+              : "Inquiry"
+            : "Inquiry",
       data: dataObj,
       source: "whatsapp_bot",
       last_inbound_at: new Date().toISOString(),
     });
+  } else if (existingLead) {
+    await sb
+      .from("leads")
+      .update({ last_inbound_at: new Date().toISOString() })
+      .eq("id", existingLead.id);
   }
 
   // 7. Auto-reply (with guardrail-corrected finalReply)
@@ -984,8 +1077,8 @@ async function sendWhatsAppReply(
           action: { type: "typing_on" },
         }),
       });
-      // Realistic typing duration (1 second)
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Quick typing duration (250ms)
+      await new Promise((resolve) => setTimeout(resolve, 250));
     } catch {}
 
     // 2. Send text message payload
