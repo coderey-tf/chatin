@@ -44,12 +44,17 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryPreset> = {
           ],
         },
       },
-      { key: 'venue_type', label: 'Tempat / Venue (Gedung / Rumah)', emoji: '🏛️', type: 'keyword', required: true, placeholder: 'Gedung / Rumah',
+      { key: 'venue_type', label: 'Tempat / Venue', emoji: '🏛️', type: 'keyword', required: true, placeholder: 'Gedung / Hotel / Resto / Rumah',
         keywords: {
           'Gedung': [
-            'gedung', 'hotel', 'hall', 'ballroom', 'masjid', 'resto', 'restoran', 'restaurant',
-            'cafe', 'kafe', 'convention', 'aula', 'villa', 'palace', 'resort', 'clubhouse',
-            'ruang serbaguna', 'indoor', 'gallery', 'pavilion', 'function hall'
+            'gedung', 'hall', 'ballroom', 'masjid', 'convention', 'aula', 'villa', 'palace',
+            'clubhouse', 'ruang serbaguna', 'indoor', 'function hall'
+          ],
+          'Hotel': [
+            'hotel', 'resort', 'penginapan', 'losmen', 'homestay', 'guest house', 'guesthouse'
+          ],
+          'Resto': [
+            'resto', 'restoran', 'restaurant', 'cafe', 'kafe', 'gallery', 'pavilion'
           ],
           'Rumah': [
             'rumah', 'halaman', 'garasi', 'home', 'kediaman', 'outdoor', 'taman', 'garden',
@@ -75,12 +80,7 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryPreset> = {
       "{{field_summary}}\n\n" +
       "💬 Tim Admin CS dekorasi {{business_name}} akan segera menghubungkan dan melanjutkan percakapan ini secara langsung untuk konsultasi & penyesuaian anggaran dekorasi Kakak.\n\n" +
       "Mohon tunggu sebentar ya Kak! 😊",
-    default_pricelist_links: {
-      'Pricelist Wedding Gedung [wedding, gedung]': 'https://catalog.weddingdecor.com/gedung',
-      'Pricelist Wedding Rumah [wedding, rumah]': 'https://catalog.weddingdecor.com/rumah',
-      'Pricelist Lamaran Gedung [engagement, lamaran, gedung]': 'https://catalog.weddingdecor.com/engagement-gedung',
-      'Pricelist Lamaran Rumah [engagement, lamaran, rumah]': 'https://catalog.weddingdecor.com/engagement-rumah',
-    },
+    default_pricelist_links: {},
   },
 
   jasa_rental: {
