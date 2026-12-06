@@ -518,8 +518,15 @@ function buildCorrectedReply(
     case "ask_location":
       return `Untuk lokasi dan alamat lengkap ${businessName}, akan diinfokan oleh tim admin kami ya Kak. Sebentar ya 😊`;
 
-    case "ask_portfolio":
+    case "ask_portfolio": {
+      const links = botRules?.pricelist_links || {};
+      const linkEntries = Object.entries(links).filter(([, url]) => Boolean(url));
+      if (linkEntries.length > 0) {
+        const [title, url] = linkEntries[0];
+        return `Untuk portofolio dan contoh hasil karya ${businessName}, Kakak bisa lihat katalog kami di sini ya:\n📄 ${title}\n${url}\n\nTim admin kami juga akan mengirimkan contoh hasil karya sesuai kebutuhan acara Kakak ya 😊`;
+      }
       return `Untuk portofolio dan contoh hasil karya ${businessName}, akan dikirimkan oleh tim admin kami ya Kak. Sebentar ya 😊`;
+    }
 
     case "ask_hours":
       return `Jam operasional ${businessName} akan diinfokan oleh tim admin kami ya Kak. Sebentar ya 😊`;
