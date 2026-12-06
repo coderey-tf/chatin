@@ -65,22 +65,15 @@ export async function POST(request: NextRequest) {
       enterprise: 249000,
     }
 
+    if (action === 'admin_activate') {
+      return NextResponse.json(
+        { error: 'admin_activate is disabled' },
+        { status: 403 }
+      )
+    }
+
     const price = PLAN_PRICES[planTier] || 75000
     const sub = await getSubscription(customerId)
-
-    // Action: Direct change / admin override (dev/demo mode)
-    if (action === 'admin_activate') {
-      const now = new Date()
-      const end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-      await upsertSubscription({
-        customer_id: customerId,
-        plan_tier: planTier,
-        status: 'active',
-        current_period_start: now.toISOString(),
-        current_period_end: end.toISOString(),
-      })
-      return NextResponse.json({ success: true, message: `Plan upgraded to ${planTier}` })
-    }
 
     // Default: Create Pending Invoice (Agnostic for payment gateway)
     const invoice = await createInvoice({

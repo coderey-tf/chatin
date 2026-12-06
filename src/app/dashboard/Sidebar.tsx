@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -8,6 +8,7 @@ interface SidebarProps {
   userEmail?: string | null
   userName?: string | null
   avatarUrl?: string | null
+  isSuperadmin?: boolean
   collapsed?: boolean
   onToggleCollapse?: () => void
 }
@@ -16,16 +17,13 @@ export function Sidebar({
   userEmail,
   userName,
   avatarUrl,
+  isSuperadmin = false,
   collapsed = false,
   onToggleCollapse,
 }: SidebarProps) {
   const pathname = usePathname()
-  const [mobileOpen, setMobileOpen] = useState(false)
-
-  // Close mobile drawer when route changes
-  useEffect(() => {
-    setMobileOpen(false)
-  }, [pathname])
+  const [openAtPathname, setOpenAtPathname] = useState<string | null>(null)
+  const mobileOpen = openAtPathname === pathname
 
   const navItems = [
     {
@@ -196,8 +194,8 @@ export function Sidebar({
           )
         })}
 
-        {/* Superadmin Operator Menu (Visible ONLY for coderey.wiki@gmail.com) */}
-        {userEmail === 'coderey.wiki@gmail.com' && (
+        {/* Superadmin Operator Menu */}
+        {isSuperadmin && (
           <div className={`pt-4 space-y-1.5 border-t border-zinc-800/60 mt-4 ${isCollapsedMode ? 'px-1' : ''}`}>
             {!isCollapsedMode && (
               <div className="px-3 pb-2 text-[10px] uppercase font-bold tracking-wider text-violet-400 flex items-center gap-1.5">
@@ -327,7 +325,7 @@ export function Sidebar({
         </Link>
 
         <button
-          onClick={() => setMobileOpen(!mobileOpen)}
+          onClick={() => setOpenAtPathname(mobileOpen ? null : pathname)}
           className="p-2 text-zinc-400 hover:text-white bg-zinc-900 border border-zinc-800 rounded-xl transition cursor-pointer"
           aria-label="Toggle menu"
         >
@@ -346,7 +344,7 @@ export function Sidebar({
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => setOpenAtPathname(null)}
           />
           <div className="relative flex-1 max-w-xs w-full h-full bg-zinc-950 z-50">
             {renderSidebarContent(false)}

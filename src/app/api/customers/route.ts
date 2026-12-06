@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 import { kirim, TEAM_ID } from '@/lib/kirimdev'
 import { upsertCustomer, listCustomers as listLocalCustomers } from '@/lib/db'
 import type { CustomerStatus } from '@kirimdev/sdk'
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams
     const status = searchParams.get('status') as CustomerStatus | null
 
-    const isSuperAdmin = user.email === 'coderey.wiki@gmail.com'
+    const isSuperAdmin = isSuperadmin(user)
     const customers = isSuperAdmin
       ? await listLocalCustomers(status || undefined, undefined)
       : await listLocalCustomers(status || undefined, user.id)

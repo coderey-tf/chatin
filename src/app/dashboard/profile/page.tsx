@@ -1,5 +1,6 @@
 import { listCustomers } from '@/lib/db'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 import Link from 'next/link'
 import CustomerDetailClient from '../customers/[id]/CustomerDetailClient'
 
@@ -31,5 +32,5 @@ export default async function DashboardProfilePage() {
 
   const customerId = customers[0].id
 
-  return <CustomerDetailClient customerId={customerId} hideBackLink />
+  return <CustomerDetailClient customerId={customerId} hideBackLink isSuperadmin={isSuperadmin(user)} />
 }

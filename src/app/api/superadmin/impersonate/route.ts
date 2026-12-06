@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSuperadmin } from "@/lib/superadmin";
 import { getCustomer } from "@/lib/db";
 
 // POST /api/superadmin/impersonate — Switch or clear impersonated customer tenant context
@@ -10,7 +11,7 @@ export async function POST(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user || user.email !== "coderey.wiki@gmail.com") {
+    if (!user || !isSuperadmin(user)) {
       return NextResponse.json(
         { error: "Forbidden: Superadmin access required" },
         { status: 403 },

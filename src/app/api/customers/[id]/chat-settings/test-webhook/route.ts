@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 
 // POST /api/customers/[id]/chat-settings/test-webhook — test custom webhook connection (Admin only)
 export async function POST(
@@ -10,7 +11,7 @@ export async function POST(
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
-    if (!user || user.email !== 'coderey.wiki@gmail.com') {
+    if (!user || !isSuperadmin(user)) {
       return NextResponse.json({ ok: false, error: 'Unauthorized — Superadmin access required' }, { status: 403 })
     }
 

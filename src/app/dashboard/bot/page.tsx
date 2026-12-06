@@ -1,5 +1,6 @@
 import { listCustomers } from '@/lib/db'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 import Link from 'next/link'
 import BotSettingsClient from '../customers/[id]/bot/BotSettingsClient'
 
@@ -31,5 +32,5 @@ export default async function DashboardBotPage() {
 
   const customerId = customers[0].id
 
-  return <BotSettingsClient customerId={customerId} hideBackButton />
+  return <BotSettingsClient customerId={customerId} hideBackButton isSuperadmin={isSuperadmin(user)} />
 }
