@@ -174,30 +174,79 @@ export async function POST(request: NextRequest) {
 
     const sb = createAdminClient();
 
-    // Verify HMAC — log warning only, don't block (makes debugging easier)
+    // Verifikasi HMAC — rollout B+C:
+    //  - header signature TIDAK ADA  -> tolak 401 (KirimDev selalu mengirim signature,
+    //    jadi request tanpa header dipastikan bukan dari mereka).
+    //  - signature ADA tapi tidak cocok -> tetap diproses, tapi dicatat terstruktur
+    //    agar rasio valid/mismatch bisa diukur dulu sebelum di-enforce penuh.
+    //  - secret belum di-set -> verifikasi dilewati (perilaku lama, dicatat sekali).
     const secret = process.env.KIRIMDEV_WEBHOOK_SECRET;
-    const signature =
-      request.headers.get("x-kirim-signature") ||
-      request.headers.get("x-kirimdev-signature") ||
-      request.headers.get("x-kirimdev-signature-256") ||
-      request.headers.get("x-kirim-signature-256") ||
-      request.headers.get("x-kirim-signature") ||
-      request.headers.get("x-signature") ||
-      request.headers.get("x-hub-signature-256");
-    if (secret && signature) {
-      try {
-        const valid = verifyWebhookSignature(rawBody, signature, secret);
-        if (!valid) {
-          console.warn(
-            "[webhook] ⚠️ HMAC signature mismatch — continuing anyway",
-          );
-        }
-      } catch (e) {
-        console.warn(
-          "[webhook] HMAC verify error (non-fatal):",
-          e instanceof Error ? e.message : e,
+    const SIGNATURE_HEADERS = [
+      "x-kirim-signature",
+      "x-kirimdev-signature",
+      "x-kirimdev-signature-256",
+      "x-kirim-signature-256",
+      "x-signature",
+      "x-hub-signature-256",
+    ] as const;
+    let signature: string | null = null;
+    let signatureHeader = "none";
+    for (const headerName of SIGNATURE_HEADERS) {
+      const value = request.headers.get(headerName);
+      if (value) {
+        signature = value;
+        signatureHeader = headerName;
+        break;
+      }
+    }
+    const clientIp =
+      request.headers.get("cf-connecting-ip") ||
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "unknown";
+    const hmacLog = (payload: Record<string, unknown>) =>
+      console.log(`[webhook-hmac] ${JSON.stringify(payload)}`);
+
+    if (secret) {
+      if (!signature) {
+        hmacLog({
+          result: "missing",
+          header: "none",
+          ip: clientIp,
+          event: event.type,
+          eventId: event.id,
+        });
+        return NextResponse.json(
+          { error: "missing signature header" },
+          { status: 401 },
         );
       }
+
+      let hmacResult: "valid" | "mismatch" | "error" = "mismatch";
+      try {
+        hmacResult = verifyWebhookSignature(rawBody, signature, secret)
+          ? "valid"
+          : "mismatch";
+      } catch {
+        hmacResult = "error";
+      }
+      hmacLog({
+        result: hmacResult,
+        header: signatureHeader,
+        ip: clientIp,
+        event: event.type,
+        eventId: event.id,
+        sigLen: signature.length,
+        ...(hmacResult === "error"
+          ? { error: "verify threw" }
+          : {}),
+      });
+    } else {
+      hmacLog({
+        result: "no-secret",
+        header: signatureHeader,
+        ip: clientIp,
+        event: event.type,
+      });
     }
 
     try {
