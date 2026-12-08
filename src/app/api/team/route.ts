@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSuperadmin as checkIsSuperadmin } from "@/lib/superadmin";
 import { listCustomerMembers, addCustomerMember, listCustomers } from "@/lib/db";
 
 // GET /api/team?customer_id=xxx — Get team members for a customer tenant
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
       user.email ?? undefined,
     );
 
-    const isSuperadmin = user.email === "coderey.wiki@gmail.com";
+    const isSuperadmin = checkIsSuperadmin(user);
 
     let targetCustomerId = customerId;
     if (!targetCustomerId && accessibleCustomers.length > 0) {
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    const isSuperadmin = user.email === "coderey.wiki@gmail.com";
+    const isSuperadmin = checkIsSuperadmin(user);
 
     // Verify caller has permission (must be superadmin or member with admin/owner role)
     const accessibleCustomers = await listCustomers(

@@ -1,5 +1,6 @@
 import { listCustomers } from '@/lib/db'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 import Link from 'next/link'
 
 import { ImpersonateButton } from '@/components/ImpersonateButton'
@@ -13,7 +14,7 @@ export default async function CustomersPage({
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const isSuperAdmin = user?.email === 'coderey.wiki@gmail.com'
+  const isSuperAdmin = isSuperadmin(user)
 
   // Fetch all customers: Superadmin sees ALL customers across platform, regular client sees only their own
   const allUserCustomers = isSuperAdmin

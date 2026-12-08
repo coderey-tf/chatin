@@ -91,6 +91,7 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   const [processingPlan, setProcessingPlan] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState<number | null>(null)
 
   // Fetch customers
   useEffect(() => {
@@ -118,16 +119,35 @@ export default function BillingPage() {
         setSubscription(d.data.subscription)
         setInvoices(d.data.invoices || [])
       }
+      setNowMs(Date.now())
     } catch { }
     setLoading(false)
   }, [selectedCustomerId])
 
   useEffect(() => {
-    fetchBilling()
-  }, [fetchBilling])
+    if (!selectedCustomerId) return
+    let active = true
+    fetch(`/api/billing?customer_id=${selectedCustomerId}`)
+      .then(res => res.json())
+      .then(d => {
+        if (!active) return
+        if (d.data) {
+          setSubscription(d.data.subscription)
+          setInvoices(d.data.invoices || [])
+        }
+        setNowMs(Date.now())
+        setLoading(false)
+      })
+      .catch(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedCustomerId])
 
-  // Handle plan checkout / activation
-  const handleSelectPlan = async (planKey: string, isAdminActivate = false) => {
+  // Handle plan checkout
+  const handleSelectPlan = async (planKey: string) => {
     if (!selectedCustomerId) return
     setProcessingPlan(planKey)
     setActionMsg(null)
@@ -139,20 +159,15 @@ export default function BillingPage() {
         body: JSON.stringify({
           customer_id: selectedCustomerId,
           plan_tier: planKey,
-          action: isAdminActivate ? 'admin_activate' : 'create_invoice',
+          action: 'create_invoice',
         }),
       })
 
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Gagal memproses paket')
 
-      if (isAdminActivate) {
-        setActionMsg(`✅ Status langganan berhasil diaktifkan ke ${planKey.toUpperCase()}!`)
-        fetchBilling()
-      } else {
-        setActionMsg(`📝 Invoice ${data.data.id} berhasil dibuat. (Siap disambungkan ke Payment Gateway pilihan Anda)`)
-        fetchBilling()
-      }
+      setActionMsg(`📝 Invoice ${data.data.id} berhasil dibuat. (Siap disambungkan ke Payment Gateway pilihan Anda)`)
+      fetchBilling()
     } catch (err) {
       setActionMsg(`❌ ${err instanceof Error ? err.message : 'Gagal'}`)
     }
@@ -161,8 +176,8 @@ export default function BillingPage() {
 
   // Calculate days left
   const getDaysLeft = (endDateStr?: string) => {
-    if (!endDateStr) return 0
-    const diff = new Date(endDateStr).getTime() - Date.now()
+    if (!endDateStr || nowMs === null) return 0
+    const diff = new Date(endDateStr).getTime() - nowMs
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
   }
 
@@ -281,18 +296,11 @@ export default function BillingPage() {
 
                 <div className="space-y-2 pt-4 border-t border-zinc-800">
                   <button
-                    onClick={() => handleSelectPlan(plan.key, false)}
+                    onClick={() => handleSelectPlan(plan.key)}
                     disabled={processingPlan === plan.key}
                     className={`w-full py-2.5 rounded-xl text-xs transition ${plan.btnColor} disabled:opacity-50`}
                   >
                     {processingPlan === plan.key ? 'Memproses...' : isCurrentPlan ? 'Perpanjang Paket' : 'Pilih Paket'}
-                  </button>
-
-                  <button
-                    onClick={() => handleSelectPlan(plan.key, true)}
-                    className="w-full py-1.5 text-[10px] text-zinc-500 hover:text-zinc-300 transition text-center block"
-                  >
-                    ⚡ Simualsi Aktifkan Langsung (Dev/Admin)
                   </button>
                 </div>
               </div>

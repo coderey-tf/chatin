@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { INDUSTRY_TEMPLATES, type BotField } from '@/lib/industry-templates'
 import { handleChat, findMatchingPricelistLink } from '@/lib/chat-engine'
+import type { Lead } from '@/lib/db'
 import { useToast } from '@/components/Toast'
 import { createClient } from '@/lib/supabase/client'
 
@@ -17,7 +18,7 @@ interface BotConfigData {
 
 const TEMPLATES = INDUSTRY_TEMPLATES
 
-export default function BotSettingsClient({ customerId, hideBackButton }: { customerId: string; hideBackButton?: boolean }) {
+export default function BotSettingsClient({ customerId, hideBackButton, isSuperadmin = false }: { customerId: string; hideBackButton?: boolean; isSuperadmin?: boolean }) {
   const id = customerId
   const [cfg, setCfg] = useState<BotConfigData | null>(null)
   const [customerName, setCustomerName] = useState('Flowku')
@@ -69,7 +70,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
     })
   }, [])
 
-  const isAdmin = userEmail === 'coderey.wiki@gmail.com'
+  const isAdmin = isSuperadmin
 
   // Dynamic Pricelist Link Rule State
   const [newLinkKey, setNewLinkKey] = useState('')
@@ -122,6 +123,46 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
   const [simTriggerFailed, setSimTriggerFailed] = useState(false)
   const chatCanvasRef = useRef<HTMLDivElement>(null)
 
+  const applyLoadedConfig = useCallback((d: {
+    industry_preset?: string
+    enabled?: boolean
+    config?: Record<string, unknown> | null
+    config_json?: Record<string, unknown> | null
+    fields?: BotField[]
+    templates?: { greeting?: string; followup?: string; completion?: string }
+    pricelist_links?: Record<string, string>
+  }) => {
+    const presetKey = d.industry_preset || 'generic'
+    const t = TEMPLATES[presetKey] || TEMPLATES.generic
+
+    const configJson = (typeof d.config === 'object' && d.config !== null)
+      ? d.config
+      : (typeof d.config_json === 'object' && d.config_json !== null)
+        ? d.config_json
+        : {}
+
+    setCfg(d as BotConfigData)
+    setPreset(presetKey)
+    setEnabled(d.enabled ?? true)
+    setTestModeEnabled(configJson.test_mode_enabled === true)
+    setTestPhoneNumbers((configJson.test_phone_numbers as string) || '')
+    setIgnoredPhoneNumbers((configJson.ignored_phone_numbers as string) || '')
+    setTriggerFilterEnabled(configJson.trigger_filter_enabled === true)
+    setTriggerKeywords((configJson.trigger_keywords as string) || '')
+    setNewContactsOnly(configJson.new_contacts_only !== false)
+    setBotEnabledAt(configJson.bot_enabled_at ? String(configJson.bot_enabled_at) : null)
+    setBotMode((configJson.bot_mode as 'template' | 'custom') || 'template')
+    setCustomWebhookUrl((configJson.custom_webhook_url as string) || '')
+    setCustomWebhookSecret((configJson.custom_webhook_secret as string) || '')
+    setCustomWebhookTimeoutMs((configJson.custom_webhook_timeout_ms as number) || 15000)
+    setEditingFields(d.fields && d.fields.length > 0 ? d.fields : [...t.fields])
+
+    setGreeting(d.templates?.greeting || t.default_greeting)
+    setFollowup(d.templates?.followup || t.default_followup)
+    setCompletion(d.templates?.completion || t.default_completion)
+    setPricelistLinks(d.pricelist_links && Object.keys(d.pricelist_links).length > 0 ? d.pricelist_links : { ...t.default_pricelist_links })
+  }, [])
+
   const fetchConfig = useCallback(async () => {
     try {
       fetch(`/api/customers/${id}`)
@@ -132,41 +173,36 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
       const res = await fetch(`/api/customers/${id}/chat-settings`)
       const data = await res.json()
       if (data.data) {
-        const d = data.data
-        const presetKey = d.industry_preset || 'generic'
-        const t = TEMPLATES[presetKey] || TEMPLATES.generic
-
-        const configJson = (typeof d.config === 'object' && d.config !== null)
-          ? d.config
-          : (typeof d.config_json === 'object' && d.config_json !== null)
-            ? d.config_json
-            : {}
-
-        setCfg(d)
-        setPreset(presetKey)
-        setEnabled(d.enabled ?? true)
-        setTestModeEnabled(configJson.test_mode_enabled === true)
-        setTestPhoneNumbers(configJson.test_phone_numbers || '')
-        setIgnoredPhoneNumbers(configJson.ignored_phone_numbers || '')
-        setTriggerFilterEnabled(configJson.trigger_filter_enabled === true)
-        setTriggerKeywords(configJson.trigger_keywords || '')
-        setNewContactsOnly(configJson.new_contacts_only !== false)
-        setBotEnabledAt(configJson.bot_enabled_at ? String(configJson.bot_enabled_at) : null)
-        setBotMode((configJson.bot_mode as 'template' | 'custom') || 'template')
-        setCustomWebhookUrl((configJson.custom_webhook_url as string) || '')
-        setCustomWebhookSecret((configJson.custom_webhook_secret as string) || '')
-        setCustomWebhookTimeoutMs((configJson.custom_webhook_timeout_ms as number) || 15000)
-        setEditingFields(d.fields && d.fields.length > 0 ? d.fields : [...t.fields])
-        
-        setGreeting(d.templates?.greeting || t.default_greeting)
-        setFollowup(d.templates?.followup || t.default_followup)
-        setCompletion(d.templates?.completion || t.default_completion)
-        setPricelistLinks(d.pricelist_links && Object.keys(d.pricelist_links).length > 0 ? d.pricelist_links : { ...t.default_pricelist_links })
+        applyLoadedConfig(data.data)
       }
     } catch { } finally { setLoading(false) }
-  }, [id])
+  }, [id, applyLoadedConfig])
 
-  useEffect(() => { fetchConfig() }, [fetchConfig])
+  useEffect(() => {
+    let active = true
+
+    fetch(`/api/customers/${id}`)
+      .then(r => r.json())
+      .then(d => { if (active && d.data?.name) setCustomerName(d.data.name) })
+      .catch(() => {})
+
+    fetch(`/api/customers/${id}/chat-settings`)
+      .then(res => res.json())
+      .then(data => {
+        if (!active) return
+        if (data.data) {
+          applyLoadedConfig(data.data)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [id, applyLoadedConfig])
 
   // Scroll ONLY the inner chat canvas div to bottom (without scrolling the browser page)
   useEffect(() => {
@@ -295,10 +331,25 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
 
     try {
       // 1. Run local Chat Engine draft generator using current UI state (fields, templates, pricelist_links)
+      const simExistingLead: Lead | null = simIsComplete
+        ? {
+            id: 'sim_lead',
+            customer_id: id,
+            contact_phone: '628000000000',
+            contact_name: simLeadValues.name || null,
+            package: null,
+            status: 'Booked',
+            data_json: simLeadValues,
+            source: 'sandbox',
+            last_inbound_at: null,
+            created_at: '',
+            updated_at: '',
+          }
+        : null
       const result = handleChat(
         userText,
         nextHistory,
-        simIsComplete ? ({ status: 'Booked', data_json: simLeadValues } as any) : null,
+        simExistingLead,
         {
           fields: editingFields,
           templates: { greeting, followup, completion },
@@ -867,7 +918,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
             </div>
           </div>
 
-          {/* Admin-Only Developer Settings (Visible ONLY for coderey.wiki@gmail.com) */}
+          {/* Admin-Only Developer Settings */}
           {isAdmin && (
             <div className="pt-2 border-t border-zinc-800/80">
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -1326,7 +1377,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
                     <div>
                       <div className="text-xs font-bold text-white">Mulai Percakapan Tes</div>
                       <p className="text-[11px] text-zinc-400 mt-1 max-w-xs leading-relaxed">
-                        Ketik pesan pertama sebagai pembeli (contoh: <code className="text-emerald-400">"Halo min mau tanya info"</code>) di kotak pesan di bawah untuk menguji respon bot secara langsung!
+                        Ketik pesan pertama sebagai pembeli (contoh: <code className="text-emerald-400">&ldquo;Halo min mau tanya info&rdquo;</code>) di kotak pesan di bawah untuk menguji respon bot secara langsung!
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2 justify-center pt-2">
@@ -1343,7 +1394,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
                           }}
                           className="text-[10px] bg-[#202c33] hover:bg-zinc-700 text-emerald-300 border border-zinc-700 px-2.5 py-1 rounded-full transition"
                         >
-                          "{sample}"
+                          &ldquo;{sample}&rdquo;
                         </button>
                       ))}
                     </div>
@@ -1686,7 +1737,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
               </button>
             </div>
             <p className="text-[10px] text-zinc-500 mt-1.5">
-              💡 *Jika tidak memiliki domain sendiri, masukkan link Canva/Google Drive lalu klik <strong>"✨ Buat Shortlink Chatin"</strong> untuk mengubahnya menjadi link pendek resmi <code className="text-emerald-400">chatin.coderey.dev/l/...</code>*
+              💡 *Jika tidak memiliki domain sendiri, masukkan link Canva/Google Drive lalu klik <strong>&ldquo;✨ Buat Shortlink Chatin&rdquo;</strong> untuk mengubahnya menjadi link pendek resmi <code className="text-emerald-400">chatin.coderey.dev/l/...</code>*
             </p>
           </div>
         </div>
@@ -1749,7 +1800,7 @@ export default function BotSettingsClient({ customerId, hideBackButton }: { cust
                 <label className="text-xs font-semibold text-zinc-300 mb-1 block">Tipe Jawaban</label>
                 <select
                   value={fieldType}
-                  onChange={e => setFieldType(e.target.value as any)}
+                  onChange={e => setFieldType(e.target.value as BotField['type'])}
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none"
                 >
                   <option value="text">Teks Bebas (Nama, Catatan, Keterangan)</option>

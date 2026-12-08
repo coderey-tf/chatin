@@ -24,18 +24,21 @@ function isPublic(pathname: string): boolean {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  let response = NextResponse.next({ request });
+  const response = NextResponse.next({ request });
 
   if (isPublic(pathname)) {
     return response;
   }
 
-  const url =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    "https://horuzytvjcysjstdglsm.supabase.co";
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhvcnV6eXR2amN5c2pzdGRnbHNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzMDAwMTQsImV4cCI6MjEwMDg3NjAxNH0.YACr1NlzxIHgxpmttGp7VeBzcLYvFtJbw-rWQf_1KNI";
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!url || !key) {
+    return NextResponse.json(
+      { error: "Server configuration error: Supabase environment variables are not set." },
+      { status: 500 },
+    );
+  }
 
   const supabase = createServerClient(url, key, {
     cookies: {

@@ -1,5 +1,6 @@
 import { listCustomers, getDashboardStats } from '@/lib/db'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin as checkIsSuperadmin } from '@/lib/superadmin'
 import { cookies } from 'next/headers'
 import Link from 'next/link'
 
@@ -10,7 +11,7 @@ export default async function DashboardPage() {
   const userEmail = user?.email
 
   const cookieStore = await cookies()
-  const isSuperadmin = userEmail === 'coderey.wiki@gmail.com'
+  const isSuperadmin = checkIsSuperadmin(user)
   const impersonatedCustomerId = isSuperadmin
     ? (cookieStore.get('chatin_impersonate_tenant')?.value || undefined)
     : undefined

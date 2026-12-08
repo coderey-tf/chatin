@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin as checkIsSuperadmin } from '@/lib/superadmin'
 import { getUserProfile, listCustomers, getCustomer, setOnboardedStatus } from '@/lib/db'
 import { DashboardShell } from './DashboardShell'
 import { ImpersonationBanner } from '@/components/ImpersonationBanner'
@@ -24,7 +25,7 @@ export default async function DashboardLayout({
     redirect('/login?redirect=/dashboard')
   }
 
-  const isSuperadmin = user.email === 'coderey.wiki@gmail.com'
+  const isSuperadmin = checkIsSuperadmin(user)
   const cookieStore = await cookies()
   const impersonatedCustomerId = isSuperadmin
     ? (cookieStore.get('chatin_impersonate_tenant')?.value || undefined)
@@ -63,6 +64,7 @@ export default async function DashboardLayout({
         userEmail={userEmail}
         userName={userName}
         avatarUrl={avatarUrl}
+        isSuperadmin={isSuperadmin}
         impersonationBanner={
           impersonatedCustomer ? (
             <ImpersonationBanner

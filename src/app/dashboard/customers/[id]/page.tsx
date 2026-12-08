@@ -1,13 +1,15 @@
-'use client'
-
-import { use } from 'react'
+import { createClient } from '@/lib/supabase/server'
+import { isSuperadmin } from '@/lib/superadmin'
 import CustomerDetailClient from './CustomerDetailClient'
 
-export default function CustomerDetailPage({
+export default async function CustomerDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>
 }) {
-  const { id } = use(params)
-  return <CustomerDetailClient customerId={id} />
+  const { id } = await params
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+
+  return <CustomerDetailClient customerId={id} isSuperadmin={isSuperadmin(user)} />
 }

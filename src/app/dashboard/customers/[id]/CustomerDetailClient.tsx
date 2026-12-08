@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -35,9 +35,11 @@ interface SetupLink {
 export default function CustomerDetailClient({
   customerId,
   hideBackLink,
+  isSuperadmin = false,
 }: {
   customerId: string;
   hideBackLink?: boolean;
+  isSuperadmin?: boolean;
 }) {
   const id = customerId;
   const router = useRouter();
@@ -55,7 +57,6 @@ export default function CustomerDetailClient({
   // User auth state
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isGoogleUser, setIsGoogleUser] = useState(false);
-  const [isSuperadmin, setIsSuperadmin] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
 
   // Edit Phone Modal / Form
@@ -70,41 +71,7 @@ export default function CustomerDetailClient({
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchCustomer();
-    fetchLinks();
-    fetchCurrentUser();
-  }, []);
-
-  const fetchCurrentUser = async () => {
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        setUserEmail(user.email || null);
-        setIsGoogleUser(user.app_metadata?.provider === "google");
-        setIsSuperadmin(user.email === "coderey.wiki@gmail.com");
-      }
-    } catch {}
-  };
-
-  const fetchCustomer = async () => {
-    try {
-      const res = await fetch(`/api/customers/${id}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to fetch");
-      setCustomer(data.data);
-      setInputPhone(data.data.phone_number || "");
-      setInputPhoneId(data.data.phone_number_id || "");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load customer");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchLinks = async () => {
+  const fetchLinks = useCallback(async () => {
     try {
       const res = await fetch(`/api/customers/${id}/setup-link`);
       if (res.ok) {
@@ -114,7 +81,55 @@ export default function CustomerDetailClient({
     } catch {
       // Ignore
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+
+    fetch(`/api/customers/${id}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to fetch");
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        setCustomer(data.data);
+        setInputPhone(data.data.phone_number || "");
+        setInputPhoneId(data.data.phone_number_id || "");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load customer");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    fetch(`/api/customers/${id}/setup-link`)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        setLinks(Array.isArray(data.data) ? data.data : data.data?.data || []);
+      })
+      .catch(() => {});
+
+    supabase.auth
+      .getUser()
+      .then(({ data: { user } }) => {
+        if (!active || !user) return;
+        setUserEmail(user.email || null);
+        setIsGoogleUser(user.app_metadata?.provider === "google");
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [id, supabase]);
 
   const handleUpdatePhone = async (e: React.FormEvent) => {
     e.preventDefault();

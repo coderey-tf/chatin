@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isSuperadmin as checkIsSuperadmin } from "@/lib/superadmin";
 import { updateCustomerMember, removeCustomerMember, listCustomers } from "@/lib/db";
 
 // PATCH /api/team/[id] — Update team member (e.g. edit email or role)
@@ -28,7 +29,7 @@ export async function PATCH(
       );
     }
 
-    const isSuperadmin = user.email === "coderey.wiki@gmail.com";
+    const isSuperadmin = checkIsSuperadmin(user);
     const accessibleCustomers = await listCustomers(
       undefined,
       user.id,
@@ -99,7 +100,7 @@ export async function DELETE(
       );
     }
 
-    const isSuperadmin = user.email === "coderey.wiki@gmail.com";
+    const isSuperadmin = checkIsSuperadmin(user);
     const accessibleCustomers = await listCustomers(
       undefined,
       user.id,
