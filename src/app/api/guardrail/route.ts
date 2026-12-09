@@ -231,6 +231,24 @@ const NAME_FALSE_POSITIVES = new Set([
   "com",
   "id",
   "dot",
+  // Agency digital keywords:
+  "landing",
+  "page",
+  "landingpage",
+  "company",
+  "profile",
+  "compro",
+  "toko",
+  "online",
+  "ecommerce",
+  "otomasi",
+  "otomatisasi",
+  "automation",
+  "website",
+  "bisnis",
+  "budget",
+  "deadline",
+  "referensi",
 ]);
 
 // ─── Cancel / stop intent regexes ───

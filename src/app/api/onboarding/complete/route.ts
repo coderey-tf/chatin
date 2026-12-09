@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       templates: {
         greeting: preset.default_greeting,
         followup: preset.default_followup,
+        completion: preset.default_completion,
       },
       pricelist_links: preset.default_pricelist_links,
     })

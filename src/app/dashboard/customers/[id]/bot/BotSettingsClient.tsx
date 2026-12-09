@@ -1108,7 +1108,7 @@ export default function BotSettingsClient({ customerId, hideBackButton, isSupera
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {Object.values(TEMPLATES)
-            .filter((t) => t.key === 'wedding_decor')
+            .filter((t) => ['wedding_decor', 'generic', 'agency_digital'].includes(t.key))
             .map((t) => {
             const isSelected = preset === t.key
             return (

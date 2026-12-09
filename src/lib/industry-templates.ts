@@ -223,6 +223,201 @@ export const INDUSTRY_TEMPLATES: Record<string, IndustryPreset> = {
       "Mohon ditunggu ya Kak! 😊",
     default_pricelist_links: {},
   },
+
+  agency_digital: {
+    key: 'agency_digital',
+    name: 'Agency Digital',
+    icon: '💻',
+    color: 'bg-indigo-900/30',
+    description: 'Jasa website, landing page, toko online, dan otomasi bisnis',
+    fields: [
+      {
+        key: 'name',
+        label: 'Nama',
+        emoji: '👤',
+        type: 'text',
+        required: true,
+        placeholder: 'Nama lengkap / sapaan',
+      },
+      {
+        key: 'jenis_layanan',
+        label: 'Jenis Layanan',
+        emoji: '💻',
+        type: 'select',
+        required: true,
+        placeholder: 'Landing Page / Website Company Profile / Toko Online / Otomasi Bisnis / Lainnya',
+        options: [
+          'Landing Page',
+          'Website Company Profile',
+          'Toko Online',
+          'Otomasi Bisnis',
+          'Lainnya',
+        ],
+        keywords: {
+          'Landing Page': ['landing page', 'landingpage', 'lp', 'sales page', 'halaman penawaran'],
+          'Toko Online': ['toko online', 'ecommerce', 'e-commerce', 'online shop', 'olshop', 'webstore', 'katalog online'],
+          'Otomasi Bisnis': ['otomasi bisnis', 'otomasi', 'otomatisasi', 'automation', 'automasi', 'workflow', 'chatbot', 'integrasi wa'],
+          'Website Company Profile': [
+            'website company profile',
+            'company profile',
+            'compro',
+            'website perusahaan',
+            'web perusahaan',
+            'profil perusahaan',
+            'buat website',
+            'bikin website',
+            'website',
+            'web',
+          ],
+          'Lainnya': ['lainnya', 'custom', 'aplikasi', 'sistem', 'saas', 'dashboard'],
+        },
+      },
+      {
+        key: 'budget',
+        label: 'Perkiraan Budget',
+        emoji: '💰',
+        type: 'select',
+        required: true,
+        placeholder: 'Di bawah Rp1 juta / Rp1 sampai 3 juta / Rp3 sampai 7 juta / Di atas Rp7 juta / Belum tahu, diskusi dulu',
+        options: [
+          'Di bawah Rp1 juta',
+          'Rp1 sampai 3 juta',
+          'Rp3 sampai 7 juta',
+          'Di atas Rp7 juta',
+          'Belum tahu, diskusi dulu',
+        ],
+        keywords: {
+          'Di atas Rp7 juta': [
+            'di atas rp7 juta',
+            'di atas 7 juta',
+            'diatas 7 juta',
+            '> 7 juta',
+            'lebih dari 7 juta',
+            '8jt',
+            '8 juta',
+            '9jt',
+            '9 juta',
+            '10jt',
+            '10 juta',
+            '15jt',
+            '15 juta',
+            '20jt',
+            '20 juta',
+          ],
+          'Rp3 sampai 7 juta': [
+            'rp3 sampai 7 juta',
+            '3 sampai 7 juta',
+            '3-7 juta',
+            '3 - 7 juta',
+            '4jt',
+            '4 juta',
+            '5jt',
+            '5 juta',
+            '6jt',
+            '6 juta',
+            '7jt',
+            '7 juta',
+          ],
+          'Rp1 sampai 3 juta': [
+            'rp1 sampai 3 juta',
+            '1 sampai 3 juta',
+            '1-3 juta',
+            '1 - 3 juta',
+            '1jt',
+            '1 juta',
+            '1,5jt',
+            '1,5 juta',
+            '1.5 juta',
+            '2jt',
+            '2 juta',
+            '2,5jt',
+            '2,5 juta',
+            '2.5 juta',
+            '3jt',
+            '3 juta',
+          ],
+          'Di bawah Rp1 juta': [
+            'di bawah rp1 juta',
+            'di bawah 1 juta',
+            'dibawah 1 juta',
+            '< 1 juta',
+            'under 1 juta',
+            '900rb',
+            '900 ribu',
+            '900.000',
+            '500rb',
+            '500 ribu',
+            '800rb',
+            '800 ribu',
+          ],
+          'Belum tahu, diskusi dulu': [
+            'belum tahu, diskusi dulu',
+            'belum tahu',
+            'belum tau',
+            'diskusi dulu',
+            'tanya dulu',
+            'fleksibel',
+            'menyesuaikan',
+            'belum pasti',
+          ],
+        },
+      },
+      {
+        key: 'deadline',
+        label: 'Target Deadline',
+        emoji: '📅',
+        type: 'text',
+        required: true,
+        placeholder: 'Contoh: akhir bulan ini, 2 minggu lagi, 1 bulan',
+      },
+      {
+        key: 'kebutuhan',
+        label: 'Kebutuhan Proyek',
+        emoji: '📝',
+        type: 'text',
+        required: true,
+        placeholder: 'Ceritakan singkat kebutuhan dan bisnisnya',
+      },
+      {
+        key: 'referensi',
+        label: 'Referensi Website',
+        emoji: '🔗',
+        type: 'text',
+        required: false,
+        placeholder: 'Link website contoh atau website lama kalau ada',
+      },
+    ],
+    default_greeting:
+      "Halo Kak! 👋 Selamat datang di {{business_name}}. 💻✨\n\n" +
+      "Terima kasih sudah menghubungi kami. Supaya kami bisa membantu menyiapkan solusi website atau otomasi bisnis yang paling pas, boleh bantu isi info singkat ini ya:\n\n" +
+      "{{field_forms}}\n\n" +
+      "💡 *Info ringkas layanan & estimasi harga:*\n" +
+      "• Landing Page mulai Rp900.000\n" +
+      "• Website Company Profile mulai Rp1.500.000\n" +
+      "• Toko Online mulai Rp7.000.000\n" +
+      "• Otomasi Bisnis menyesuaikan kebutuhan (ceritakan dulu kebutuhannya ya)\n" +
+      "Semua layanan sudah termasuk garansi 30 hari & 100% hak milik klien.\n\n" +
+      "🌐 Portofolio & contoh hasil: https://studio.coderey.dev\n" +
+      "Jika ingin langsung ngobrol dengan admin kami, ketik saja \"hubungi admin\" ya Kak! 😊",
+    default_followup:
+      "Terima kasih infonya Kak! 😊\n\n" +
+      "Boleh bantu lengkapi beberapa info berikut supaya kami bisa estimasi kebutuhan dan timeline-nya:\n" +
+      "{{missing_fields}}\n\n" +
+      "💡 *Catatan:* Untuk otomasi bisnis, biayanya menyesuaikan alur yang dibutuhkan — silakan ceritakan singkat kebutuhannya ya. Contoh hasil karya kami bisa dicek di https://studio.coderey.dev (atau ketik \"hubungi admin\" jika ingin langsung berdiskusi dengan tim). 🙏",
+    default_completion:
+      "Terima kasih banyak Kak {{name}}! 🙏✨\n\n" +
+      "Detail kebutuhan proyek Kakak sudah kami catat:\n" +
+      "{{field_summary}}\n\n" +
+      "📋 *Standar layanan {{business_name}}:*\n" +
+      "• Landing page mulai Rp900.000 | Company profile mulai Rp1.500.000 | Toko online mulai Rp7.000.000 | Otomasi menyesuaikan kebutuhan\n" +
+      "• Sudah termasuk garansi 30 hari & 100% hak milik klien\n" +
+      "• Portofolio: https://studio.coderey.dev\n\n" +
+      "💬 Tim admin {{business_name}} akan segera melanjutkan percakapan ini untuk diskusi teknis dan penawaran yang sesuai. Mohon ditunggu sebentar ya Kak! 😊",
+    default_pricelist_links: {
+      'Portofolio & Layanan Coderey Studio [website, landing page, company profile, compro, toko online, otomasi]':
+        'https://studio.coderey.dev',
+    },
+  },
 }
 
 export const PRESET_KEYS = Object.keys(INDUSTRY_TEMPLATES)
